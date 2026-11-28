@@ -1,0 +1,561 @@
+/* ==========================================================================
+   ISSystem Layout Grids, View Sections & Structural Positioning
+   ========================================================================== */
+
+/* 1. Main View Containers & Tab Switching */
+.tab-view {
+  width: 100%;
+  max-width: 1600px;
+  margin: 0 auto;
+}
+
+.tab-view.hidden {
+  display: none !important;
+}
+
+.tab-view.active {
+  display: block;
+  animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* 2. Responsive Dashboard Grid */
+/* 4セクション全体を囲むグループ枠は描かない（枠はセクションカードと記事カードが描く） */
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+@media (min-width: 1024px) {
+  .dashboard-grid {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+  
+  .dash-col-main {
+    grid-column: span 8 / span 8;
+  }
+  
+  .dash-col-side {
+    grid-column: span 4 / span 4;
+  }
+}
+
+/* 3. Grid Presets for Multi-Column Layouts */
+.grid-2col {
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+@media (min-width: 768px) {
+  .grid-2col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.grid-3col {
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+@media (min-width: 640px) {
+  .grid-3col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .grid-3col {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* 4. Chat View Split Layout */
+.chat-layout {
+  display: flex;
+  height: calc(100vh - 6rem);
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+  overflow: hidden;
+  background-color: var(--bg-card);
+}
+
+/* main の余白は p-4 (1rem) / md:p-6 (1.5rem) なので、md 以上では上下 3rem を引く */
+@media (min-width: 768px) {
+  .chat-layout { height: calc(100vh - 7rem); }
+}
+
+.chat-sidebar-channels {
+  width: 16rem;
+  border-right: 1px solid var(--border-color);
+  background-color: var(--bg-sidebar);
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-main-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-main);
+}
+
+/* 7.1 Bulletin マスタ・ディテール分割（左=タイトル列は画面幅に応じて広がる、右=全文ペインが余り。ヘッダー・日付ナビ・検索バー分を引く） */
+.bulletin-split {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 0.9rem;
+  height: calc(100vh - 15rem);
+  min-height: 340px;
+}
+
+/* main の余白は p-4 (1rem) / md:p-6 (1.5rem)。ツールバー・ミニカレンダー・検索バー分を引く */
+@media (min-width: 768px) {
+  .bulletin-split { height: calc(100vh - 16rem); }
+}
+
+/* 左列（タイトル列表。幅は画面に応じて広がる — 床 16rem、画面幅の 26%、上限 24rem）。
+   16rem 固定だとタイトル文字が約195pxしか使えず、23文字のタイトルが途中で切れていた。
+   実測: ルート font-size 17.5px で、768px→280px(16rem)、1100px→286px(16.34rem)、
+   1280px→332.8px(19.0rem)、1440px→374.4px(21.4rem)、1600px→416px(23.77rem)、
+   1750px以上→420px(24rem)で打ち止め。右ペインは余り（768pxでは約315px）。
+   flex の min-width:auto を解除するので、長いタイトルで列が押し広げられることはない。
+   shrink を 0 にする（768px で列が縮んで床の16remを下回ると右ペインが列を圧し、床が崩れる） */
+.bulletin-title-pane {
+  flex: 0 0 clamp(16rem, 26vw, 24rem);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  background-color: var(--bg-surface-strong);
+  border: var(--border-width) solid var(--border-divider);
+  border-radius: 0.8rem;
+  padding: 0.5rem 0.35rem 0.5rem 0.5rem;
+}
+
+#bulletin-list-container {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 0.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+/* 右ペイン（全文・添付・コメント）。横スクロールを出さず縦スクロールで読む */
+.bulletin-detail-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  background-color: var(--bg-card);
+  border: var(--border-width) solid var(--border-divider);
+  border-radius: 0.8rem;
+  padding: 0.9rem;
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-shadow: 0 1px 3px var(--shadow-color);
+}
+.bulletin-detail-pane:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+/* モバイル（<768px）: 縦 stacking（左列が全幅で上、右ペインが下）。高さはページ側に任せる */
+@media (max-width: 767px) {
+  .bulletin-split { flex-direction: column; height: auto; min-height: 0; }
+  .bulletin-title-pane { flex: 1 1 auto; width: 100%; }
+  .bulletin-detail-pane { flex: 1 1 auto; width: 100%; }
+  #bulletin-list-container { max-height: 40vh; }
+}
+
+/* 5. Matrix & Engine Layouts (Seating & Exam Matrix) */
+.seating-matrix-container {
+  overflow-x: auto;
+  padding: 1rem;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+}
+
+/* 施設予約タイムラインの表：4面の実枠 (border + border-main クラス) で囲み、
+   下部の横スクロールバーを枠内に収める（padding-bottom がバーの余白になる）。
+   丸角で内側のヘッダー背景が角に突き出さないよう、スクロール内容は角でクリップされる。 */
+.timeline-scroll-container {
+  overflow-x: auto;
+  overflow-y: auto;
+  /* 縦スクロール主体（ホイール）。施設行が多いときは枠内で上下に動く。
+     時間ヘッダー行 (#facility-time-header) は sticky で常に上部に固定。 */
+  max-height: min(65vh, 620px);
+  white-space: nowrap;
+  padding-bottom: 0.5rem;
+  background-color: var(--bg-card);
+  border-radius: 0.75rem;
+  /* Firefox 用の細い横スクロールバー（Webkit 系は base.css の共通装飾） */
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+/* 時間ヘッダー行は縦スクロールでも固定（行が下に見えないよう不透明背景＋下面枠線）。
+   z-index は本文の予約バンド（z-20〜z-40）より上にし、バンドがヘッダーの上に重ならない。 */
+#facility-time-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background-color: var(--bg-surface-strong);
+}
+
+/* 施設名称列（左端 w-40 のセル）は横向きにスライドしても左端に固定される。
+   ヘッダーの名称セルは sticky top（#facility-time-header）と併用され、左上の角に固定される。
+   z-index は本文バンド（z-20〜z-40）より上（45）、ヘッダー名称セル（60）は本文名称セルより上。
+   背景は不透明で、下に滑り込むグリッド線・予約バンドが透けない。
+   border-r border-divider の右辺 2px は readability.css R2 が面単位で復元するため維持される。 */
+.facility-name-cell {
+  position: sticky;
+  left: 0;
+  z-index: 45;
+  background-color: var(--bg-surface-strong);
+}
+
+#facility-time-header .facility-name-cell {
+  z-index: 60;
+  background-color: var(--bg-surface-strong);
+}
+
+/* キーボードでも枠内にフォーカスして矢印キーで縦スクロールできる（焦点リングを表示） */
+.timeline-scroll-container:focus-visible {
+  outline: var(--border-width) solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+/* 施設マトリクスの垂直グリッド線（1時間刻み）: 左辺 2px のみ。
+   border-l + border-divider は readability.css R2 が4面を 2px に復元するため、
+   border-l と border-r が並んで 4px 幅の線になりヘッダーの区切りとズレる。
+   R1 (bg-* + :not([class*="border"])) より勝つため !important を付ける。 */
+.grid-line-v {
+  border: 0 !important;
+  border-left: var(--border-width) solid var(--border-divider) !important;
+  box-sizing: border-box !important;
+  width: var(--border-width) !important;
+}
+
+/* 時間スケールヘッダー: 区切り線は下面のみ（border-b クラスを使うと R2 が左・右にも
+   2px の枠を復元し、トラックが右へ 2px ずれて幅が 4px 狭くなる＝グリッド線とズレる） */
+#facility-time-header {
+  border-bottom: var(--border-width) solid var(--border-divider) !important;
+}
+
+/* 6. Header & Sidebar Responsive Modes */
+
+/* --- 768px以上（画面幅を問わず常時収納）: アイコンのみ、ホバリング/フォーカスでせり出し ---
+   横幅が広い画面でも収納状態（3.6rem・アイコンのみ）とし、カーソルがサイドバーに触れた時・
+   フォーカスした時だけ 12.5rem へせり出してラベルとバッジを表示する。
+   せり出しは main の上に出るオーバーレイ（#app-body が position:relative, sidebar は absolute）。
+   main は padding-left で収納幅分の余白を常時確保する。 */
+@media (min-width: 768px) {
+  #app-body {
+    position: relative;
+    overflow: visible !important;
+  }
+
+  .app-sidebar {
+    position: absolute !important;
+    top: 0;
+    left: 0;
+    height: 100%;
+    /* 収納幅（rem 基準 17.5px）= sidebar枠(左2+右3=5) + sidebar余白(左0.2rem=3.5+右3.5=7)
+       + nav余白(左0.35rem=6.125+右0.5rem=8.75=14.875) + nav枠(3) + 正方形タイル(2.25rem=39.375)
+       = 67.25px（nav のコンテンツ幅 = 39.375 = タイル幅なので行は 100% で縮まない） */
+    width: 67.25px !important;
+    z-index: 30;
+    padding: 0.5rem 0.2rem !important;
+    box-shadow: 0 0 0 rgba(0, 0, 0, 0);
+    /* アニメーションは横幅（真横スライド）だけ — 上下・斜め移動を起こさない */
+    transition: width 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+                box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  /* ホバリングせり出し幅: 3桁バッヂ（999）でも最長ラベル「職員チャット/ダッシュボード」
+     が省略されない幅。
+     sidebar枠(3) + sidebar余白(0.2rem+0.2rem=7) + nav枠(3) + nav余白(左0.35rem=6.125+
+     右0.5rem=8.75=14.875) + 行枠(2)+行余白(0.35rem-1px=5.125 + 0.1rem=1.75=6.875) +
+     行コンテンツ[ svg 26.25 + gap 0.55rem=9.625 + ラベルmin-width 9.1rem=159.25 +
+     ラベル右余白0.4rem=7 + 3桁バッヂ 46.4 = 248.5 ] = 285.25px */
+  .app-sidebar:hover,
+  .app-sidebar.is-hover,
+  .app-sidebar.is-focus {
+    width: 16.3rem !important;
+    box-shadow: 10px 0 28px -8px var(--shadow-color);
+  }
+
+  /* せり出しの発動はホバリング(:hover / is-hover)とフォーカス(is-focus)。
+     クリック(フォーカス)でせり出した後は、カーソルがサイドバーから
+     離れると収納する。:focus-within はフォーカスを保持するためマウス
+     離脱で解除できないので、JS が is-focus を管理し離脱時に解除する。 */
+
+  /* 収納・せり出しで位置を完全に揃える（左端・行高・上余白が両状態で同一）:
+     行の左端 = sidebar 左 0.25rem(4.375) + nav 左 0.35rem(6.125) = 10.5px（両状態同一）。
+     アイコン中心: 収納時 = 10.5 + 39.375/2 = 20.19px、せり出し時 = 10.5 + 枠1 + 0.35rem(6.125)
+     + 26.25/2 = 20.75px（差 0.56px・視覚的に看不出）。
+     行高は両状態 2.25rem で固定、上余白（sidebar/nav padding-top）も同一 → 縦移動なし。
+     アニメーションは横幅が伸びる真横スライドだけ。
+     readability.css の .app-sidebar nav / .nav-item padding !important に勝つよう
+     #app-body と nav を含む。 */
+  #app-body .app-sidebar nav {
+    /* 左 0.35rem(6.125)・右 0.5rem(8.75) — 右はホバリングのリング(3+2)と
+       スライド(3)がクリップ境界（nav の padding box 縁＝枠線を引いた位置）で
+       切られない余白（8.75 ≥ 8）。バッヂ右端は枠右端から 19px（R7 の 20px 内） */
+    padding: 0.5rem 0.5rem !important;
+    padding-inline-start: 0.35rem !important;
+  }
+
+  /* nav の右余白 0.5rem(8.75px) はホバーリングのリング(3+2)とスライド(3)が
+     nav の overflow で切られないための余白（見切れ防止） */
+  #app-body .app-sidebar nav .nav-item {
+    width: min(2.25rem, 100%);
+    height: 2.25rem !important;
+    aspect-ratio: auto !important;
+    /* 収納時は余白 0.1rem（1.6px）の対称配置 — タイル（2.25rem）を中央に置く。
+       アイコン中心 = 行左+枠1+1.6+(タイル幅-1-1.6-1.6)/2 + アイコン幅/2 で
+       せり出し時（行左+枠1+0.35rem+アイコン幅/2）と 1px 以内に揃う。
+       右余白 0.1rem はバッヂ右端を枠右端から 20px 以内へ寄せるための値。 */
+    padding: 0 0.1rem !important;
+    margin-inline: 0 !important;
+    align-items: center !important;
+    justify-content: center !important;
+    white-space: nowrap;
+    transition: width 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+                background-color var(--duration-fast) var(--ease-spring),
+                border-color var(--duration-fast) var(--ease-spring),
+                box-shadow var(--duration-fast) var(--ease-spring),
+                transform var(--duration-fast) var(--ease-spring),
+                color var(--duration-fast) var(--ease-spring);
+  }
+
+  .app-sidebar .nav-item > div {
+    gap: 0;
+  }
+
+  /* ラベルは収納時「幅0」でレイアウトに残す（display:none の切替は縦・斜め移动になる）。
+     せり出しで幅が伸びて真横に現れる。幅0はアイコンの幅を奪わないので見切れなし。 */
+  .app-sidebar .nav-label {
+    display: inline-block;
+    max-width: 0;
+    overflow: hidden;
+    opacity: 0;
+    transition: max-width 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+                opacity 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+                margin-inline-end 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  /* ホバリング/フォーカスでせり出し：左端・行高・上余白は収納時と同一（真横スライドのみ）。
+     行の高さを収納時と揃えると、せり出しで行が縦へズレず、クリックの mousedown→mouseup
+     の間に行が移動して目標行が外れる（初回クリックが吸収される）現象が起こらない。 */
+  #app-body .app-sidebar:hover nav .nav-item,
+  #app-body .app-sidebar.is-hover nav .nav-item,
+  #app-body .app-sidebar.is-focus nav .nav-item {
+    width: 100% !important;
+    height: 2.25rem !important;
+    aspect-ratio: auto !important;
+    margin-inline: 0 !important;
+    padding: 0 0.1rem 0 0.35rem !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+  }
+
+  /* 枠が厚い行（Tailwind の border クラス＝定期考査行など枠 2px）は、せり出し時の
+     左余白を 1px 減らす。アイコン中心（行左+枠+余白+アイコン幅/2）が枠 1px の行と
+     収納時（=行左+タイル幅/2、枠幅に依らない）の両方で同一位置になるための補正。 */
+  #app-body .app-sidebar:hover nav .nav-item.border,
+  #app-body .app-sidebar.is-hover nav .nav-item.border,
+  #app-body .app-sidebar.is-focus nav .nav-item.border {
+    padding-inline-start: calc(0.35rem - 1px) !important;
+  }
+
+  .app-sidebar:hover .nav-item > div,
+  .app-sidebar.is-hover .nav-item > div,
+  .app-sidebar.is-focus .nav-item > div {
+    gap: 0.55rem;
+  }
+
+  /* ラベルは幅0から伸びて真横に現れる（3桁バッヂでもメニュー名が省略されない）。
+     ラベルの箱はテキスト幅より 2px 以上広い必要がある（箱==テキスト幅だと
+     text-overflow の「…」が描画され末尾2文字が消える）。最長のテキストは
+     職員チャット 153.1px（ダッシュボード 148.8px）なので min-width 9.1rem(159.25px)。
+     3桁バッヂ(46.4)を置く行でも min-width が shrink を止めて余白（room）を保つ。 */
+  .app-sidebar:hover .nav-label,
+  .app-sidebar.is-hover .nav-label,
+  .app-sidebar.is-focus .nav-label {
+    flex: 0 1 auto;
+    min-width: 9.1rem;
+    max-width: 9.2rem;
+    opacity: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-inline-end: 0.4rem;
+  }
+
+  /* アイコン（svg）は行内の flex で縮めない。3桁バッヂ＋最長ラベルでは
+     ラベルの min-width が shrink を止めるため、shrink が svg に集中して幅0になり
+     アイコン中心がずれる（R10 失敗・アイコン消失）のを防ぐ。 */
+  #app-body .app-sidebar nav .nav-item svg {
+    flex: 0 0 auto;
+    flex-shrink: 0;
+    margin-inline-end: 0 !important;
+  }
+
+  /* せり出し前はカウントバッジ・バージョン表記を隠す */
+  .app-sidebar .nav-badge,
+  .app-sidebar .sidebar-version {
+    display: none !important;
+  }
+
+  /* せり出し時は「未読があるバッヂだけ」出す（count 0 の hidden を !important で
+     display: inline-flex に強制すると、枠内に収まらないため描画が抑止される） */
+  .app-sidebar:hover .nav-badge:not(.hidden),
+  .app-sidebar.is-hover .nav-badge:not(.hidden),
+  .app-sidebar.is-focus .nav-badge:not(.hidden) {
+    display: inline-flex !important;
+  }
+
+  /* せり出し時は未読バッヂを枠の右側へ揃える（列を揃える）。
+     バッジは margin-left:auto で行の右端に固定（ラベル長で x が動かない）。
+     バッジ右端から sidebar 枠右端までの余白 = 行右余白 0.2rem(3.5) + 行枠 1 +
+     nav 右 0.5rem(8.75) + sidebar 右余白 0.2rem(3.5) + sidebar 枠 3 ≒ 16.75px（R7 の 20px 内）。 */
+  /* ホバリング中はコンテンツがラベル+バッヂで幅を取り、行内の flex 領域を
+     ラベルが受け取る（basis に行幅を与えないと余白がバッヂの margin-left:auto に
+     吸われ、ラベルの箱が文字幅ちょうど＝「…」省略記号が描画される）。
+     3桁バッヂでもメニュー名が省略されない。 */
+  #app-body .app-sidebar:hover nav .nav-item > div,
+  #app-body .app-sidebar.is-hover nav .nav-item > div,
+  #app-body .app-sidebar.is-focus nav .nav-item > div {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+  }
+
+  #app-body .app-sidebar:hover nav .nav-item .nav-badge,
+  #app-body .app-sidebar.is-hover nav .nav-item .nav-badge,
+  #app-body .app-sidebar.is-focus nav .nav-item .nav-badge {
+    margin-left: auto !important;
+    margin-inline-end: 0 !important;
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  /* 右余白は収納時とせり出し時で同一（sidebar 0.2rem=3.5 / nav 0.5rem=8.75 /
+     行 0.2rem=3.5）。nav の右余白はホバーリングのリング(5)+スライド(3)を
+     nav の overflow で見切れさせないための余白。 */
+  main {
+    padding-left: 4.2rem !important;
+  }
+
+  /* 広幅画面 (≥1100px): サイドバーせり出しに main が追従し、コンテンツ幅をせり出し幅分
+     狭めて重なりを無くす。main は #app-body を全幅で占め、padding-left が収納幅
+     4.2rem(73.5px) → せり出し幅 16.3rem(285.25px) へ変化し、コンテンツ左端がせり出し
+     サイドバーの右端ちょうどに着地する（オーバーレイなし）。トランジションは sidebar
+     のスライド (0.22s・同一イージング) と同期。
+     狭幅 (768–1099px) はオーバーレイ維持（main は動かず、画面が崩れない）。
+     JS 管理の is-hover/is-focus とネイティブ :hover のいずれも :has() で捕捉する
+     （is-focus は main.js が管理、:focus-within は解除不能なので採用しない）。 */
+  @media (min-width: 1100px) {
+    #app-body main {
+      transition: padding-left 0.22s cubic-bezier(0.16, 1, 0.3, 1) !important;
+    }
+    #app-body:has(.app-sidebar:hover) main,
+    #app-body:has(.app-sidebar.is-hover) main,
+    #app-body:has(.app-sidebar.is-focus) main {
+      padding-left: 16.3rem !important;
+    }
+  }
+}
+
+/* --- 狭幅 (≤767px): 画面下のバーはアイコンのみ（ホバリングでも文字は出さない） --- */
+@media (max-width: 767px) {
+  .app-sidebar {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: 100% !important;
+    height: 3.9rem;
+    z-index: 40;
+    flex-direction: row !important;
+    align-items: center;
+    justify-content: center;
+    border-right: none !important;
+    border-top: var(--border-width-thick) solid var(--border-strong);
+    padding: 0.3rem 0.4rem !important;
+  }
+
+  .app-sidebar nav {
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    width: 100%;
+    gap: 0.15rem;
+  }
+
+  /* 選択背景が横長/縦長になりすぎないよう正方形タイルにする
+     （幅は枠の11.5%が最大、最大 2.8rem。狭い画面では幅と高さ両方が縮む）
+     #app-body 付きで readability.css の padding !important に勝つ */
+  #app-body .app-sidebar .nav-item {
+    flex-direction: column;
+    justify-content: center !important;
+    align-items: center;
+    padding: 0 !important;
+    gap: 0.15rem;
+    white-space: nowrap;
+    width: min(2.8rem, 11.5%);
+    height: auto !important;
+    aspect-ratio: 1;
+  }
+
+  /* 文字は隠す。ホバリングでも表示しない */
+  .app-sidebar .nav-label,
+  .app-sidebar .sidebar-version,
+  .app-sidebar .nav-badge {
+    display: none !important;
+  }
+
+  .app-sidebar .nav-item svg {
+    width: 1.4rem;
+    height: 1.4rem;
+  }
+
+  main {
+    padding-bottom: 4.4rem !important;
+    padding-left: 0.85rem !important;
+    padding-right: 0.85rem !important;
+  }
+
+  /* モーダルは下バー分を空け、内部スクロールルールは共通（body のみスクロール） */
+  .modal-overlay { padding: 0.5rem 0.5rem 4.4rem; }
+  .modal-card,
+  .modal-card--wide,
+  .modal-card--compact {
+    width: 100%;
+    max-height: calc(100vh - 4.9rem);
+  }
+}
+
+/* モバイル（≤640px）：ヘッダー右側のツールバーが折り返して横スクロールを起こさない。
+   天気ウィジェットはモバイルでは省略し、時計・通知・ユーザーメニューだけを 1 行目に置く。 */
+@media (max-width: 640px) {
+  .app-header {
+    height: auto;
+    min-height: 4rem;
+    padding-top: 0.4rem;
+    padding-bottom: 0.4rem;
+    flex-wrap: wrap;
+    row-gap: 0.35rem;
+  }
+  #weather-widget-btn { display: none; }
+  .header-widget--static { font-size: 0.88rem; }
+}
+

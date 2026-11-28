@@ -1,0 +1,1710 @@
+/* ==========================================================================
+   ISSystem Common UI Component Styles
+   ========================================================================== */
+
+/* 1. Cards & Containers
+   ルール（ページ共通・readability.css の Frames 節で最終確定）:
+   - .card / .card--framed は共通の 2px 実枠 (var(--border-color)) で揃える。
+     影で枠の太さを擬装しない（影はホバー時の強調のみ）。
+   - .card-static は枠線を描かない「面」である。領域は背景色・角丸・影だけで示す。
+   - クリックできるカードには .card--framed を併用し、ホバーフィードバックを与える。 */
+.card {
+  background-color: var(--bg-card);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: 0.75rem;
+  box-shadow: none;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.card-static {
+  background-color: var(--bg-card);
+  border: none;
+  border-radius: 0.75rem;
+  box-shadow: 0 4px 6px -1px var(--shadow-color);
+}
+
+/* クリックできるカード（ダッシュボード上段のサマリーカード、リスト行など） */
+.card--framed {
+  border-color: var(--border-color);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+/* 簡易承認カードの一覧行（role=button）をクリックしたときのリングは 3px（var(--ring-width)）。
+   base.css の :focus-visible（2px）より強く見せる。マウスクリックの :focus にも効く。
+   カード枠（2px 実線）と背景面は変えない。リング = 3px + outline-offset 2px（余白は行の padding で確保） */
+#cards-list [role="button"]:focus,
+#cards-list [role="button"]:focus-visible {
+  outline: var(--ring-width) solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+/* カード一覧行は高 35px・幅 95%（余白 5%）。中身は 1行の flex で垂直中央に揃える（第3条） */
+#cards-list > [role="button"] {
+  height: 35px;
+  width: 95%;
+  margin-inline: auto;
+  padding: 0.45rem 0.6rem;
+  display: flex;
+  align-items: center;
+}
+
+
+/* 2. Buttons & Clickables */
+.btn-primary {
+  background-color: var(--accent-primary);
+  color: var(--text-on-accent);
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  font-weight: 600;
+  transition: all 0.2s ease;
+  cursor: pointer;
+}
+
+.btn-primary:hover {
+  background-color: var(--accent-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px var(--glow-accent);
+}
+
+.btn-primary:active {
+  transform: translateY(0);
+}
+
+/* ===== 送信・確定系ボタンの統一 (コメント送信・登録・投稿) =====
+   背景と同色のテキストが指定されるとラベルが背景に溶けて見えなくなる。
+   Tailwind ユーティリティ (text-primary 等) より後に読み込まれるよう
+   !important でラベルのコントラストを確保し、サイズ・余白を統一する。 */
+.btn-primary,
+.btn-primary > i + span,
+.modal-footer .btn-primary,
+.chat-send-btn,
+#chat-btn-send,
+#chat-btn-create-group,
+#absence-btn-submit,
+#bulletin-btn-post,
+#bulletin-comment-send {
+  color: var(--text-on-accent) !important;
+  text-shadow: var(--on-accent-shadow, 0 1px 1.5px rgba(0, 0, 0, 0.35));
+  min-height: 2.4rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+/* 白地 (inset / surface) での警告・成功テキストは対比不足になりやすいため濃色化 */
+#dash-pending-approvals,
+.btn-show-unreaders,
+#chat-socket-status,
+.bg-surface-soft .text-warning,
+.bg-surface-strong .text-warning,
+.bg-inset .text-warning {
+  color: color-mix(in srgb, var(--warning) 35%, var(--text-main));
+}
+
+.bg-surface-soft .text-success,
+.bg-surface-strong .text-success,
+.bg-inset .text-success,
+#chat-sender-online .text-success {
+  color: color-mix(in srgb, var(--success) 45%, var(--text-main));
+}
+
+.btn-primary[disabled],
+.btn-secondary[disabled],
+.btn-danger[disabled],
+.btn-warning[disabled],
+.btn-success[disabled] {
+  opacity: 0.7;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* ===== 職員掲示板の文字サイズ (活字が小さく不揃いなため最低 0.875rem に統一) ===== */
+#view-bulletin .text-\[9px\],
+#view-bulletin .text-\[10px\],
+#view-bulletin .text-\[11px\],
+#view-bulletin .text-\[12px\] {
+  font-size: 0.875rem;
+}
+
+.btn-secondary {
+  background-color: var(--bg-surface);
+  color: var(--text-main);
+  border: 1px solid var(--border-color);
+  border-radius: 0.5rem;
+  font-weight: 600;
+  transition: all 0.2s ease;
+  cursor: pointer;
+}
+
+.btn-secondary:hover {
+  border-color: var(--text-muted);
+  background-color: var(--bg-card-hover);
+}
+
+.btn-danger {
+  background-color: var(--danger);
+  color: var(--text-on-accent);
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  font-weight: 600;
+  transition: all 0.2s ease;
+  cursor: pointer;
+}
+
+.btn-danger:hover {
+  background-color: var(--danger-strong);
+  box-shadow: 0 4px 12px var(--glow-danger);
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  color: var(--text-muted);
+  background-color: transparent;
+  border: 1px solid transparent;
+  transition: all 0.2s ease;
+  cursor: pointer;
+}
+
+.icon-btn:hover {
+  color: var(--text-main);
+  background-color: var(--bg-surface);
+  border-color: var(--border-color);
+}
+
+.icon-btn[disabled] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.icon-btn[disabled]:hover {
+  color: var(--text-muted);
+  background-color: transparent;
+  border-color: transparent;
+}
+
+/* ===== 職員チャット左下「目のマーク」（非表示編集モード）トグル =====
+   モード ON/OFF の状態の真は aria-pressed にある。base.css は bg-surface / text-muted /
+   border-main を !important で固定し、readability.css もサイドバー内の色を !important で
+   上書きするため、クラス付け外しだけでは色が変わらない（＝見た目がモードに連動しない）。
+   ID + 属性の specificity と !important でこれらを確実におさえ、
+   テーマ（light/dark・saturated/inverted）でも同じ連動になる。
+   lucide の svg は stroke=currentColor のため color に追随して目のマークも色が変わる。 */
+#chat-btn-toggle-hide {
+  transition: background-color var(--duration-fast) var(--ease-spring),
+    border-color var(--duration-fast) var(--ease-spring),
+    color var(--duration-fast) var(--ease-spring),
+    box-shadow var(--duration-fast) var(--ease-spring);
+}
+
+#chat-btn-toggle-hide[aria-pressed="true"] {
+  background-color: var(--warning-soft) !important;
+  border-color: var(--warning-border) !important;
+  color: var(--text-warning-strong) !important;
+  box-shadow: 0 0 0 2px var(--warning-border-soft) !important;
+}
+
+/* 3. Form Inputs & Controls */
+.input-field {
+  width: 100%;
+  background-color: var(--bg-input);
+  color: var(--text-main);
+  border: 1px solid var(--border-color);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.input-field:focus {
+  outline: none;
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px var(--accent-light);
+}
+
+.input-field::placeholder {
+  color: var(--text-muted);
+  opacity: 0.7;
+}
+
+/* 4. Badges & Status Indicators */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.5rem;
+  border-radius: 9999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background-color: var(--badge-bg);
+  color: var(--badge-text);
+  border: 1px solid var(--border-divider);
+}
+
+.badge-warning {
+  background-color: var(--warning-soft);
+  color: var(--text-warning-strong);
+  border-color: var(--warning-border-soft);
+}
+
+.badge-success {
+  background-color: var(--success-soft);
+  color: var(--text-success-strong);
+  border-color: var(--success-border-soft);
+}
+
+.badge-danger {
+  background-color: var(--danger-soft);
+  color: var(--text-danger-strong);
+  border-color: var(--danger-border-soft);
+}
+
+.badge-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.35rem;
+  border-radius: 9999px;
+  font-size: 0.65rem;
+  font-weight: 800;
+  background-color: var(--danger);
+  color: var(--text-on-accent);
+}
+
+/* 5. Navigation Items */
+.nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 0.85rem;
+  border-radius: 0.5rem;
+  font-size: 0.825rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  border: 1px solid transparent;
+  transition: all 0.2s ease;
+}
+
+.nav-item i {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.nav-item:hover {
+  color: var(--text-main);
+  background-color: var(--bg-surface);
+  border-color: var(--border-color);
+}
+
+.nav-item.active {
+  color: var(--text-on-accent);
+  background-color: var(--accent-primary);
+  border-color: var(--accent-hover);
+  box-shadow: 0 2px 8px var(--glow-accent);
+}
+
+/* 6. Modals & Overlay (統一仕様)
+   構造: .modal-overlay > .modal-card > .modal-header + (.modal-body | .modal-form) + .modal-footer
+   ルール:
+   - 横幅は標準 42rem、広い内容用 .modal-card--wide (56rem)、狭い内容用 .modal-card--compact (34rem)
+   - 縦が画面を超える場合は .modal-body だけがスクロールし、ヘッダー(タイトル)とフッター(ボタン)は固定
+   - 閉じ方: 右上の X と、フッターの「閉じる」ボタン、背景クリック、ESC キーの 4 種類（全モーダル共通）
+   - 背景クリックは「背景でマウスを押し始めた」場合のみ閉じる。モーダル内で押し始めたドラッグ
+     （テキスト選択など）が背景で抜けて離された場合は閉じない（ui-helpers.js の mousedown 記録で判定）
+*/
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background-color: var(--bg-scrim);
+  backdrop-filter: var(--glass-blur);
+}
+
+.modal-overlay.hidden {
+  display: none !important;
+}
+
+.modal-card {
+  width: min(92vw, 42rem);
+  max-height: min(86vh, 900px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background-color: var(--bg-card);
+  border: var(--border-width-thick) solid var(--border-strong);
+  border-radius: 1rem;
+  box-shadow: 0 20px 25px -5px var(--shadow-color);
+}
+
+/* 広い内容用（一覧・表・気象情報など） */
+.modal-card--wide { width: min(94vw, 56rem); max-height: min(88vh, 960px); }
+
+/* 狭い内容用（元 max-w-md のモーダルは横幅を拡幅） */
+.modal-card--compact { width: min(92vw, 34rem); }
+
+.modal-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1.25rem;
+  border-bottom: var(--border-width-thick) solid var(--border-strong);
+  background-color: var(--bg-surface-strong);
+}
+
+.modal-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+/* フォーム系モーダル: フッターの submit を form 内に置くためのレイアウト */
+.modal-form {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 1.1rem 1.25rem;
+}
+
+.modal-footer {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.85rem 1.25rem;
+  border-top: var(--border-width-thick) solid var(--border-strong);
+  background-color: var(--bg-surface-strong);
+}
+
+/* 右上の X ボタン（全モーダル共通） */
+.modal-close-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 0.6rem;
+  border: 1.5px solid transparent;
+  background-color: transparent;
+  color: var(--text-muted);
+  flex: 0 0 auto;
+}
+
+.modal-close-x:hover {
+  color: var(--text-danger-strong);
+  background-color: var(--bg-card-hover);
+  border-color: var(--border-strong);
+}
+
+/* 7. Toast Notifications */
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  color: var(--text-main);
+  font-size: 0.825rem;
+  font-weight: 600;
+  box-shadow: 0 10px 15px -3px var(--shadow-color);
+  animation: toastIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* トーストコンテナは画面右下（#toast-container は index.html の Tailwind クラス）。
+   左下は収納サイドバーのせり出し（z-30）やチャット左カラムのフッター（目のマーク等）を
+   覆って実クリックをトーストに奪うため、右下に置く。
+   z-40 = モーダル（z-50）の下、収納サイドバー（z-30）と画面下バー（z-40）の上。
+   767px 以下では画面下バー（高さ 3.9rem）を覆わないよう、下余白をバー分だけ上げる。 */
+@media (max-width: 767px) {
+  #toast-container {
+    bottom: 4.4rem !important;
+  }
+}
+
+/* 8. Auxiliary Tabs & Theme Selectors */
+.about-tab-btn {
+  padding: 0.65rem 1rem;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  transition: all 0.2s ease;
+}
+
+.about-tab-btn:hover {
+  color: var(--text-main);
+}
+
+.about-tab-btn.active {
+  color: var(--accent-primary);
+  border-bottom-color: var(--accent-primary);
+}
+
+/* 9. Bulletin zapping (fixed-width day readout, mini calendar, day group heads, kbd hints) */
+/* 中心日表示は幅を固定（‹ › の間に置く）。日付が変わっても › ボタンは同じ位置のまま（連打できる） */
+.day-readout {
+  width: 5.6rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--text-main);
+  flex-shrink: 0;
+}
+
+/* ‹ [日付] › の日付ボタン（クリックでミニカレンダーを開閉）。
+   幅固定なので連打しても › の位置が動かず、日付クリックが誘導される左右の区切り線を置く */
+.day-nav-btn {
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--border-divider);
+  border-right: 1px solid var(--border-divider);
+  border-radius: 0;
+  background-color: transparent;
+  cursor: pointer;
+  transition: background-color var(--duration-fast), color var(--duration-fast);
+}
+.day-nav-btn:hover {
+  background-color: var(--bg-surface-strong);
+}
+.day-nav-btn:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+.day-nav-btn[aria-expanded="true"] {
+  background-color: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+/* 前日/翌日ボタンは内容に依存しない固定サイズの正方形 */
+.icon-btn-fixed {
+  width: 1.8rem;
+  height: 1.8rem;
+  padding: 0;
+}
+
+/* ===== 職員掲示板ヘッダーのコントロール統一 =====
+   検索ボックス・検索ボックス右の全日未読ボタン・日付ナビ（‹ 日付 ›）・キー操作・新規投稿を
+   2.4rem 高・1.02rem 文字に揃え、ヘッダー内で見た目の大きさがばらつかないようにする。
+   （ツールバーの「本日」ボタンは撤廃済み＝本日へは年月選択メニューの「本日へ」と T キー） */
+#view-bulletin #bulletin-search-input {
+  height: 2.4rem;
+  padding: 0 0.6rem 0 2.1rem;
+  font-size: 1.02rem;
+}
+
+#view-bulletin #bulletin-day-group {
+  height: 2.4rem;
+}
+
+#view-bulletin #bulletin-day-prev,
+#view-bulletin #bulletin-day-next,
+#view-bulletin #bulletin-keys-toggle {
+  width: 2.4rem;
+  height: 2.4rem;
+  padding: 0;
+}
+
+#view-bulletin #bulletin-day-current.day-readout {
+  height: 2.4rem;
+  width: 5.4rem;
+  font-size: 1.02rem;
+}
+
+/* 全日表示（検索語・未読表示）中は中心日が列表表示に影響しないため、‹ ›・日付クリック（カレンダー開閉）を止める。
+   寸法（2.4rem 高・5.4rem 幅）は固定のまま減光だけなので、検索語の入出力で ‹ › の位置は動かず「全日」表示も中心日と同じ枠に収まる。
+   「本日」ボタンは撤廃済み＝本日へは年月選択メニューの「本日へ」と T キー。 */
+#view-bulletin #bulletin-day-prev:disabled,
+#view-bulletin #bulletin-day-next:disabled,
+#view-bulletin #bulletin-day-current.day-readout:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+#view-bulletin #bulletin-day-current.day-readout:disabled {
+  color: var(--text-muted);
+}
+
+#view-bulletin #bulletin-btn-unread,
+#view-bulletin #bulletin-btn-create {
+  height: 2.4rem;
+  padding: 0 0.8rem;
+  font-size: 1.02rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+/* ===== 施設物品予約ヘッダーのコントロール統一（職員掲示板と同一の寸法） =====
+   ‹ [日付読み上げ] › は職員掲示板と同一（2.4rem 高・5.4rem 幅・1.02rem 文字）。
+   native date input とツールバーの「本日」ボタンは撤廃済み＝本日へは年月選択メニューの「本日へ」と T キーで戻る */
+#view-facility #facility-day-group {
+  height: 2.4rem;
+}
+
+#view-facility #facility-prev-day,
+#view-facility #facility-next-day {
+  width: 2.4rem;
+  height: 2.4rem;
+  padding: 0;
+}
+
+#view-facility #facility-day-current.day-readout {
+  height: 2.4rem;
+  width: 5.4rem;
+  font-size: 1.02rem;
+}
+
+#view-facility #facility-btn-create,
+#view-facility #facility-btn-manage {
+  height: 2.4rem;
+  padding: 0 0.8rem;
+  font-size: 0.875rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+/* ===== メールヘッダーのコントロール統一（職員掲示板・施設物品予約と同じ 2.4rem 高・0.875rem 文字） =====
+   メール設定ボタンはアイコンのみ（ラベルなし）で 2.4rem 正方形。接続テストはメール設定メニューの中にある
+   （ヘッダーに接続テストボタンは無い。ヘッダーの状態バッヂは「接続確認済み」「接続失敗」だけ出す） */
+#view-mail #mail-btn-settings,
+#view-mail #mail-btn-refresh {
+  width: 2.4rem;
+  height: 2.4rem;
+  padding: 0;
+}
+
+#view-mail #mail-btn-settings {
+  color: var(--text-soft);
+  border-color: var(--border-color);
+  background-color: var(--bg-surface);
+}
+
+/* 新規作成ボタン（アイコン＋文字。2.4rem 高・0.875rem 文字） */
+#view-mail #mail-btn-compose {
+  height: 2.4rem;
+  padding: 0 0.8rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+/* ボックスタブ（受信ボックス / 送信ボックス）とアカウントタブ。1枚の実線枠、選択は青の下線と青文字。
+   ホバーは文字色と下線だけ変える（背景を塗り替えない） */
+#view-mail #mail-box-tabs .mail-tab-btn,
+#view-mail #mail-account-tabs .mail-tab-btn {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--text-soft);
+  border-bottom: 2px solid transparent;
+  transition: color var(--duration-fast), border-bottom-color var(--duration-fast);
+}
+#view-mail #mail-box-tabs .mail-tab-btn:hover,
+#view-mail #mail-account-tabs .mail-tab-btn:hover {
+  color: var(--text-main);
+  border-bottom-color: var(--border-strong);
+}
+#view-mail #mail-box-tabs .mail-tab-btn[aria-selected="true"],
+#view-mail #mail-account-tabs .mail-tab-btn[aria-selected="true"] {
+  color: var(--text-accent-strong);
+  border-bottom-color: var(--accent-primary);
+  background-color: var(--accent-soft);
+}
+#view-mail #mail-box-tabs .mail-tab-btn:focus-visible,
+#view-mail #mail-account-tabs .mail-tab-btn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+/* 複数アカウントのタブを1行で並べる（アカウント名が長いのでタブ間で区切り、末尾の追加 (+) タブは枠線で区切る） */
+#view-mail #mail-account-tabs .mail-tab-btn {
+  border-right: 1px solid var(--border-divider);
+  font-size: 0.8rem;
+}
+#view-mail #mail-account-tabs .mail-tab-btn:last-child {
+  border-right: none;
+  margin-left: auto;
+}
+
+/* 8.x スケジュール月ナビ（‹ [年月] › をグリッド中心直上に隣接配置。ラベルは年月选择メニューを開く） */
+.sched-month-label-btn {
+  font-weight: 700;
+  color: var(--text-main);
+  transition: background-color var(--duration-fast), border-color var(--duration-fast);
+}
+.sched-month-label-btn:hover {
+  background-color: var(--bg-surface-strong);
+  border-color: var(--border-strong);
+}
+
+/* 年月选择メニュー（ラベル直下、中央に開くオーバーレイ。年 ‹ › と12ヶ月ボタン）
+   ラベル行（relative flex）の直下に重ねて出す。フローに出すと Grid が押し下げられ、
+   ユーザのクリックがグリッド側に落ちて外側クリック扱いで閉じ、機能が効かない。 */
+.sched-month-menu {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(320px, 92vw);
+  z-index: 60;
+  padding: 0.6rem 0.7rem;
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: 0.75rem;
+  background-color: var(--bg-surface-strong);
+  box-shadow: 0 10px 20px -6px var(--shadow-color);
+}
+.sched-month-item {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.4rem 0.5rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border-divider);
+  background-color: var(--bg-surface);
+  color: var(--text-main);
+  text-align: center;
+  transition: background-color var(--duration-fast), border-color var(--duration-fast);
+}
+.sched-month-item:hover {
+  background-color: var(--bg-surface-strong);
+  border-color: var(--border-strong);
+}
+.sched-month-item[aria-current="true"] {
+  background-color: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-strong);
+}
+
+.mini-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.mini-cal-wd {
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  padding: 0.15rem 0;
+}
+
+.mini-cal-day {
+  position: relative;
+  min-height: 2.3rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.4rem;
+  font-size: 0.875rem;
+  color: var(--text-soft);
+  border: 1px solid transparent;
+  background-color: transparent;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.mini-cal-day:hover:not(:disabled) {
+  background-color: var(--bg-card-hover);
+  border-color: var(--border-color);
+}
+
+.mini-cal-empty { cursor: default; }
+
+.mini-cal-day-future {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.mini-cal-today {
+  border-color: var(--accent-border);
+  color: var(--text-accent-strong);
+  font-weight: 700;
+}
+
+.mini-cal-selected {
+  background-color: var(--accent-primary);
+  color: var(--text-on-accent);
+  font-weight: 700;
+}
+
+.mini-cal-dot {
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background-color: var(--accent-primary);
+}
+
+.mini-cal-selected .mini-cal-dot { background-color: #fff; }
+
+.kbd-key {
+  display: inline-block;
+  padding: 0.05rem 0.35rem;
+  border-radius: 0.3rem;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface-strong);
+  color: var(--text-soft);
+  font-size: 0.78rem;
+  font-family: ui-monospace, monospace;
+}
+
+.mini-cal-has {
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.mini-cal-num {
+  display: block;
+}
+
+/* 左列タイトル行のキーボードザッピング（↑/↓）フォーカスリング */
+#bulletin-list-container [data-bulletin-toggle]:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+  border-radius: 0.5rem;
+}
+
+/* 7.2 左列タイトル行（1行タイトル・行頭シグニファイア ›・右端固定の未読バッチ。全文は右ペインに出す） */
+.bulletin-title-row {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0.35rem 0.45rem 0.35rem 1.25rem;
+  border: var(--border-width) solid var(--border-divider);
+  border-radius: 0.5rem;
+  background-color: var(--bg-card);
+  cursor: pointer;
+  transition: background-color var(--duration-fast), border-color var(--duration-fast);
+}
+.bulletin-title-row:hover,
+.bulletin-title-row:focus-visible {
+  background-color: var(--bg-card-hover);
+}
+/* 選択中（右ペインに全文が出ている行）はアクセント系背景＋左辺で強調 */
+.bulletin-title-row.active {
+  background-color: var(--accent-soft);
+  border-color: var(--accent-border);
+  box-shadow: inset 3px 0 0 var(--accent-primary);
+}
+
+/* タイトルは常に1行。長いタイトルは右端バッチの下に潜って省略表示される（右端の残余はシグニファイア分だけ）。
+   行高 40px 以内に収めるため 0.95rem（readability の 0.9rem 下限は維持）で 1 行表示。 */
+.bulletin-row-title {
+  flex: 1 1 0%;
+  min-width: 0;
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-main);
+}
+
+/* 行頭シグニファイア ›（未読行はアクセント色でクリック誘導、既読行は控えめ） */
+.bulletin-row-signifier {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  color: var(--text-faint);
+}
+.bulletin-title-row[data-unread="true"] .bulletin-row-signifier {
+  color: var(--accent-primary);
+}
+
+/* 未読バッチは行の右端に固定・不透明（行クリックを邪魔しない。バッチは行の高さを高くしない） */
+.bulletin-unread-badge {
+  position: absolute;
+  right: 0.4rem;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0.15rem 0.4rem;
+  border-radius: 9999px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--danger-strong);
+  background-color: var(--danger-soft);
+  border: 1px solid var(--danger-border-soft);
+  pointer-events: none;
+}
+
+/* 7.2b 全日の検索（左列の検索結果一覧・該当ハイライト・対象日見出し・ミニカレンダー該当日）。
+   色は theme tokens のみ。該当ハイライトはアクセント系の淡背景＋濃いアクセントインク（コントラスト 4.5:1 以上）で
+   mark の UA デフォルト（黄色）を上書きする。行内の対象日チップは本文インクより一段軽い text-muted を使う。 */
+.bulletin-hit {
+  background-color: var(--accent-soft);
+  color: var(--text-accent-strong);
+  font-weight: 700;
+  border-radius: 0.2rem;
+  padding: 0 0.1rem;
+}
+.bulletin-row-day {
+  flex: 0 0 auto;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.bulletin-day-sep {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  margin: 0.45rem 0 0.2rem;
+  padding: 0.1rem 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  border-bottom: var(--border-width) solid var(--border-divider);
+}
+.bulletin-day-sep-count {
+  color: var(--text-faint);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* ミニカレンダーの検索該当日（打点は既存の ●、枠だけアクセント色。レイアウトは動かさない） */
+.mini-cal-hit {
+  border-color: var(--accent-border);
+  background-color: var(--accent-inset);
+}
+.mini-cal-selected.mini-cal-hit { border-color: var(--accent-primary); }
+
+/* 検索中は中心日が列表表示に影響しないので、ミニカレンダーの日付選択（中心日ジャンプ）を止める（寸法は固定のまま減光） */
+.mini-cal-day:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+
+/* 右ペインヘッダー（読者向けに不要な投稿日時・掲示期間の表記は置かない。全文開きボタンは「詳細」。削除は詳細モーダル内のみで TITLE 行・ペインに削除ボタンは置かない） */
+.pane-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.55rem;
+  padding-bottom: 0.5rem;
+  border-bottom: var(--border-width) solid var(--border-divider);
+}
+.pane-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: left;
+  color: var(--text-main);
+}
+.pane-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.pane-badges > button,
+.pane-badges > a { flex-shrink: 0; }
+
+/* 右ペインタイトル行の投稿者（アバター＋投稿者名。タイトルが flex:1 で残りを埋めるため右寄せになる。
+   狭いペインでは投稿者名が ellipsis で縮み、ヘッダー折返し（flex-wrap）で「詳細」ボタンが下へ回る） */
+.pane-author {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-shrink: 1;
+  min-width: 0;
+  margin-left: auto;
+}
+.pane-author-name {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-soft);
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 右ペイン全文コンテナ（flex column: ヘッダー・本文・添付・コメントが縦に並ぶ。
+   pre-wrap は本文 pre 要素側に効かせる。コンテナ側で pre-wrap を効かせると
+   余白テキストノードが flex アイテム化してレイアウトが崩れ scrollWidth が膨らむ）。
+   ★ ホバーリングのリング（box-shadow 0 0 0 4px）と上昇（translateY(-2px)）は見切れると
+      「枠が切れた」ように見える。スクロールコンテナの影は padding box 外で clip されるため、
+      上下左右にリング＋上昇分の余白を padding box 内（リング 4px + 上昇 2px → 6px 以上）に持つ。 */
+.bulletin-detail-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0.5rem 0.55rem 0.6rem;
+  font-size: 1rem;
+  line-height: 1.7;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+/* 本文の全文（折り返して横スクロールを出さない） */
+.pane-body-text {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* ===== ダッシュボード「本日の連絡」一覧 ===== */
+.dash-news-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.dash-news-item {
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  background-color: var(--bg-surface-strong);
+  border: 1px solid var(--border-divider);
+  transition: border-color 0.2s ease;
+}
+
+.dash-news-item:hover {
+  border-color: var(--accent-border);
+}
+
+.dash-news-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+}
+
+.dash-news-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.dash-news-author {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.dash-news-author-name {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+/* ===== ダッシュボード「本日の施設物品予約」 =====
+   ラベル・メタ 0.875rem、件名 1rem に統一。行は button でキーボード操作でき、
+   クリック/Enter で施設タブ（本日）のタイムラインを開く。 */
+.dash-facility-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.dash-facility-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 0.5rem 0.6rem;
+  border-radius: 0.5rem;
+  background-color: var(--bg-surface-strong);
+  border: 1px solid var(--border-divider);
+  cursor: pointer;
+  transition: border-color 0.2s ease;
+}
+
+.dash-facility-item:hover,
+.dash-facility-item:focus-visible {
+  border-color: var(--accent-border);
+}
+
+.dash-facility-item:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.dash-facility-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.3rem;
+}
+
+.dash-facility-fac {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0.1rem 0.4rem;
+  border-radius: 0.35rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  background-color: var(--bg-success-inset);
+  border: 1px solid var(--border-success-soft);
+  color: var(--text-success);
+}
+
+.dash-facility-time {
+  flex: 0 0 auto;
+  font-size: 0.875rem;
+  color: var(--text-soft);
+}
+
+.dash-facility-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.dash-facility-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-main);
+}
+
+.dash-facility-author {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+
+.dash-facility-author-name {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+.dash-facility-empty {
+  padding: 0.35rem 0.2rem;
+  text-align: center;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+.dash-facility-count {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.dash-news-body {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.7;
+  color: var(--text-soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* ===== v3.1 未読バッヂ（ダッシュボード「本日の連絡」・カード未読マーカー） =====
+   サイドバーの nav-badge と同一色系。0 件は .hidden で非表示、100 以上は 99+ にキャップする。
+   掲示画面見出し右の未読バッヂ（.bulletin-title-unread）は撤廃済み＝全日未読はサイドバーの数字と
+   検索ボックス右の未読ボタン #bulletin-btn-unread（ラベル「未読 N」）だけが出す。 */
+.dash-today-unread-badge,
+.dash-news-unread-marker {
+  padding: 0.15rem 0.45rem;
+  border-radius: 9999px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--danger-strong);
+  background-color: var(--danger-soft);
+  border: 1px solid var(--danger-border-soft);
+  white-space: nowrap;
+}
+
+/* 未読マーカは14px（17.5pxのリンク見出しより小さい＝第6条。root が 17.5px のため px で書く） */
+.dash-news-unread-marker { flex: 0 0 auto; font-size: 14px; line-height: 14px; }
+
+/* 「本日の連絡」のカードは button（施設予約 data-facility-open と同じ慣習）。中身 span は block 化 */
+button.dash-news-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button.dash-news-item:focus-visible {
+  outline: var(--ring-width) solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+span.dash-news-head { display: flex; }
+span.dash-news-body { display: block; }
+
+/* ===== ヘッダーの独立枠 (天気情報・時計) ===== */
+.header-widget {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 0.5rem;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-main);
+  color: var(--text-soft);
+  font-size: 0.875rem;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+  cursor: pointer;
+}
+
+.header-widget:hover {
+  background-color: var(--bg-surface-strong);
+  border-color: var(--accent-border);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px var(--glow-accent);
+}
+
+.header-widget:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+/* クリックできない枠 (時計) は操作系のホバー演出を付けない */
+.header-widget--static {
+  cursor: default;
+}
+
+.header-widget--static:hover {
+  transform: none;
+  box-shadow: none;
+  background-color: var(--bg-surface);
+  border-color: var(--border-main);
+}
+
+/* 添付ファイル一覧（右ペイン・詳細モーダル共用） */
+.attachment-block { margin-top: 0.75rem; }
+.attachment-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-soft);
+  margin-bottom: 0.35rem;
+}
+.attachment-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.attachment-item {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 11px;
+  background-color: var(--bg-surface-strong);
+  border: 1px solid var(--border-divider);
+  border-radius: 0.5rem;
+  padding: 0.35rem 0.6rem;
+}
+
+/* コメント欄（投稿者への補足・確認。右ペインに並べてその場で送信） */
+.bulletin-comments {
+  margin-top: 0.9rem;
+  padding-top: 0.6rem;
+  border-top: var(--border-width) solid var(--border-divider);
+}
+.comment-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--text-soft);
+  margin-bottom: 0.4rem;
+}
+.comment-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.comment-item {
+  background-color: var(--bg-surface-strong);
+  border: var(--border-width) solid var(--border-divider);
+  border-radius: 0.5rem;
+  padding: 0.45rem 0.6rem;
+}
+.comment-head {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+  margin-bottom: 0.2rem;
+}
+.comment-author { font-weight: 700; color: var(--text-soft); }
+.comment-time { font-family: var(--font-mono, monospace); }
+.comment-body {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.6;
+  color: var(--text-main);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.comment-empty { font-size: 0.875rem; color: var(--text-faint); margin: 0 0 0.4rem; }
+.comment-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-top: 0.5rem;
+}
+/* 入力＋送信の行（チャット送信フォーム flex items-end gap-2 と同一の形）。
+   送信ボタンは入力欄の幅いっぱいに伸ばさず、内容幅（h-[42px]）で下端揃え。
+   ホバーリングのリング（4px）と上昇（2px）を見切らない余白は .bulletin-detail-body の padding が確保する。 */
+.comment-form-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+.comment-form-row > .flex-1 { min-width: 0; }
+
+/* 中心日読取（‹ › の間。連打しても幅が動かず › の位置がずれない固定幅・等幅数字。
+   クリックでミニカレンダーを開くボタン。aria-expanded=true で開いていることを着色で示す。
+   職員掲示板と施設物品予約が同一形（施設は #facility-day-current） */
+#bulletin-day-current.day-readout,
+#facility-day-current.day-readout {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 5.6rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+/* 左列ヘッダー（タイトル・件数） */
+.pane-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--text-soft);
+  margin-bottom: 0.35rem;
+}
+
+/* 10. Chat cancelled message notice (メッセージ取り消し表示)
+   取り消された本文はサーバー・クライアント共に保持/表示しない。
+   ダッシュ枠＋斜体＋システムバッジで「人が書いた文章」と視覚的に区別する。 */
+.chat-cancelled-note {
+  border: 1px dashed var(--border-strong);
+  background-color: var(--bg-surface-strong);
+  color: var(--text-muted);
+  font-style: italic;
+  box-shadow: none;
+}
+
+.chat-cancelled-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.12rem 0.5rem;
+  border-radius: 9999px;
+  font-size: 0.68rem;
+  font-style: normal;
+  font-weight: 700;
+  background-color: var(--bg-muted);
+  color: var(--text-soft);
+  border: 1px solid var(--border-main);
+}
+
+/* 11. コメントホバー時の読み込みメニュー（未読者・取り消し）
+   普段は隠し、コメント行へホバー（またはキーボードフォーカス）時だけ吹き出しの下へ
+   プルダウンとして開く。絶対配置でレイアウトシフトを防ぎ、最前面の z-index は 30
+   （プロジェクトの階層定義: 列表本文 z-20〜z-40、時間枠 z-30、モーダル 50、トースト 60）。
+   転換時間は速め（var(--duration-fast)）、easing は var(--ease-spring)。JS ホバー制御は使わない。 */
+.chat-msg-row {
+  position: relative;
+}
+
+/* ホバー（またはフォーカス）中の行自体を最前面へ上げる。
+   後続の行も position: relative で同じ階層になるため、行の階層を上げないと
+   次の行の箱がプルダウンを覆い、実マウスがボタンに届かない。 */
+.chat-msg-row:hover,
+.chat-msg-row:focus-within {
+  z-index: 30;
+}
+
+.chat-msg-footer {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.5rem;
+  border: var(--border-width-thick) solid var(--border-strong);
+  background-color: var(--bg-card);
+  box-shadow: 0 6px 14px -6px var(--shadow-color);
+  font-size: 0.68rem;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-6px);
+  transition: opacity var(--duration-fast) var(--ease-spring),
+              transform var(--duration-fast) var(--ease-spring),
+              visibility var(--duration-fast) var(--ease-spring);
+}
+
+/* 自分の発言はメニューを吹き出しの右端に揃える */
+.chat-msg-row[data-own="true"] .chat-msg-footer {
+  left: auto;
+  right: 0;
+}
+
+/* ホバー・キーボードフォーカスでのみ開く */
+.chat-msg-row:hover .chat-msg-footer,
+.chat-msg-row:focus-within .chat-msg-footer,
+.chat-msg-footer:focus-within {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+
+/* ─── スケジュール部署カテゴリのフィルタチップ（選択/非選択の視認性） ─────── */
+/* 選択中: 着色バッジ + 二重リング + 太字 + check アイコン */
+.sched-cat-chip-selected {
+  box-shadow: 0 0 0 2px var(--accent-ring);
+  font-weight: 700;
+  border-style: solid;
+}
+
+/* 非選択: 破線枠・薄色・通常字（選択中と明確に区別、文字コントラストは 4.5:1 を維持） */
+.sched-cat-chip-unselected {
+  border-style: dashed;
+  opacity: 0.82;
+  font-weight: 500;
+}
+/* ===== スケジュール：タイトルバー・カテゴリ選択パネル・表示モードタブ =====
+   ★ 枠内のコントロール高さを 2.4rem（職員掲示板・施設物品予約のヘッダーと同じ）に統一。
+   ★ 「カテゴリ選択」トグルの幅はラベル文字で決まり、選択状態の読み出し部
+     （#sched-cat-status）は固定幅＋tabular-nums。全選択／部分選択でボタン幅が変わらないため
+     トグルの位置が動かず、パネル内のカテゴリチップも「全選択に戻す」の表示/非表示で動かない。 */
+#view-schedule #sched-cat-toggle,
+#view-schedule #sched-add-btn,
+#view-schedule #sched-cat-admin-btn {
+  min-height: 2.4rem;
+  padding: 0.5rem 0.875rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+#view-schedule #sched-title-bar {
+  /* タイトルバー（タイトル部分）は 2px 実枠（施設物品予約・職員掲示板と同じ） */
+  border-width: 2px;
+}
+
+/* カテゴリ選択の状態読み出し（「全選択」「3 / 7」）：固定幅（位置が動かない） */
+.sched-cat-status {
+  min-width: 4.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+/* カテゴリ選択トグル：パネルを開いているときだけ実枠＋面色（クラスは btn-secondary のまま） */
+#view-schedule #sched-cat-toggle[aria-expanded="true"] {
+  border-color: var(--accent-primary);
+  background-color: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+/* カテゴリ選択パネル：タイトルバー直下の固定枠（1.5px 実枠・p-3）。開閉はパネル単位。
+   枠内のサマリー行は固定高さ h-8、チップ行は mt-1。常設の「全選択に戻す」が layout を保つ
+   （全選択中は visibility:hidden → 位置が動かず Tab 序にも現れない） */
+#view-schedule #sched-cat-panel {
+  border-width: 1.5px;
+  margin-top: 0.5rem;
+}
+#view-schedule #sched-select-all {
+  min-height: 1.7rem;
+  padding: 0.25rem 0.5rem;
+  border-width: 1.25px;
+}
+
+/* 表示モードタブ（カレンダー／1日一覧）：活性タブは accent-soft＋面色 text-main（全テーマで 4.5:1 を満たす
+   実測値。实心 accent + 面上色は light-teal で 3.74:1 になり WCAG AA 落ち）＋下2pxの アクセント下線。
+   非活性タブは面上色 + text-soft、ホバーで面色。tablist 内で ←→ キー移動（focus を活性タブへ復元） */
+.sched-mode-btn {
+  min-height: 2.3rem;
+  /* 左区切り線は Tailwind の border-l border-main（タブ側が保持）。ここで幅を変えると conflict する */
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+/* 上部タブバーは内容幅（全幅の白い帯にしない）：2タブが左に固まり、右へ空虚な帯が伸びる崩れを回避 */
+#view-schedule #sched-mode-tabs {
+  width: fit-content;
+  flex-shrink: 0;
+}
+/* 2タブは等幅（9rem）＋ラベル中央寄せ：「1日一覧」がホバー/活性で左右に動かない。
+   markup の w-auto は specificity が低く、この id+class ルールが勝つ */
+#view-schedule #sched-mode-tabs .sched-mode-btn {
+  width: 9rem;
+  min-width: 9rem;
+  flex-shrink: 0;
+  justify-content: center;
+  white-space: nowrap;
+}
+.sched-mode-btn:hover {
+  background-color: var(--bg-surface-strong);
+}
+.sched-mode-btn[aria-selected="true"] {
+  background-color: var(--accent-soft);
+  color: var(--text-main);
+  font-weight: 700;
+  box-shadow: inset 0 -2px 0 var(--accent-primary);
+}
+.sched-mode-btn[aria-selected="true"]:hover {
+  background-color: var(--accent-soft);
+  color: var(--text-main);
+}
+/* タイトルバーのトグル・タブ・常設リセットは focus-visible で外枠（键盘操作が見える） */
+.sched-mode-btn:focus-visible,
+#view-schedule #sched-cat-toggle:focus-visible,
+#view-schedule #sched-select-all:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+
+/* --------------------------------------------------------------------------
+   座席表マトリクス（編集モードの行列設定・座席カード・空席セル）
+   -------------------------------------------------------------------------- */
+.seating-grid {
+  display: grid;
+  gap: 0.5rem;
+}
+
+/* カード内バッヂは小さめ（狭いセル幅でも1行に収める） */
+.seat-card .badge {
+  padding: 0.05rem 0.4rem;
+  font-size: 0.6rem;
+}
+
+.seat-card--empty {
+  min-height: 3rem;
+}
+
+/* 編集ロック中の行列セレクトは操作不可 */
+#seating-header-container select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 考査「基本情報の登録」の項目別編集ロック（タイトル部のトグルで編集可能 ⇔ 編集ロック）。
+   編集ロック中は選択欄も座席表と同じ操作不可の見た目（減光・not-allowed）にし、
+   クラス・コースチップの選択面も指カーソルとリングが出ない（UI十条4）。 */
+#exam-panel-basic #basic-table-class select:disabled,
+#exam-panel-basic #basic-table-group select:disabled,
+#exam-panel-basic #basic-table-subject select:disabled,
+#exam-panel-basic #basic-table-room select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+#exam-panel-basic .cc-list.is-locked [data-cc] {
+  cursor: default;
+}
+
+/* 編集ロック中（読み取り専用）の入力欄・選択欄・削除ボタン（既定は編集ロック＝誰も編集していない状態） */
+#exam-panel-basic .input-field:disabled,
+#exam-panel-basic select.input-field:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+#exam-panel-basic button[data-act="delete"]:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+#exam-panel-basic .cc-list.is-locked [data-cc]:hover {
+  border-color: var(--border-color);
+}
+
+
+/* ============================================
+   ダッシュボード労いメッセージ用の軽量粒子アニメーション (CSSのみ・Canvas不使用)
+   カード内 #dash-fx-layer に絵文字 particle を 10 個並べ、
+   テーマクラス (fx-fall / fx-rise / fx-twinkle) で keyframes を切り替える。
+   位置・速度・サイズは JS が 1 particle 分の inline style で与える (毎フレーム JS なし)。
+   ============================================ */
+
+.dash-fx-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.dash-fx-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  /* 落下・上昇の距離のフォールバック。実距離は dashboard.module.js がカード高さを計測して --fx-drop に設定する */
+  --fx-drop: 160px;
+}
+
+/* カード本文は粒子より前に出す */
+.dash-fx-card > div:not(.dash-fx-layer) {
+  position: relative;
+  z-index: 1;
+}
+
+.dash-fx-layer .dash-fx {
+  position: absolute;
+  top: -14%;
+  opacity: 0;
+  line-height: 1;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.14));
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  /* 傾き角のフォールバック。実値は粒子ごとに inline の --fx-tilt (JS が 14〜24deg を粒子ごとに決める) */
+  --fx-tilt: 0deg;
+}
+
+/* 舞い降りる系: 桜・紅葉・雪・雨 */
+.dash-fx-layer.fx-fall .dash-fx { animation-name: dash-fx-fall; }
+
+/* 降り注ぎ系: 梅雨（絵文字は傾き固定・回転なし。進行方向は真下） */
+.dash-fx-layer.fx-rain .dash-fx { animation-name: dash-fx-rain; }
+
+/* 昇り上がる系: サンタ・かぼちゃ・打ち上げ・七夕短冊 */
+.dash-fx-layer.fx-rise .dash-fx {
+  top: auto;
+  bottom: -16%;
+  animation-name: dash-fx-rise;
+}
+
+/* 瞬く系: 夜の星・陽光・海・正月（粒子は枠全体に広がる。
+   実 top は dashboard.module.js が粒子 i（0〜9）ごとに inline で 4% + i*7% + 0〜5%（4〜72%）を振る。
+   ここは top 未設定時のフォールバック（上部8%） */
+.dash-fx-layer.fx-twinkle .dash-fx {
+  top: 8%;
+  animation-timing-function: ease-in-out;
+  animation-name: dash-fx-twinkle;
+}
+
+/* 落下距離は労いカードの高さに比例させる (--fx-drop は dashboard.module.js が計測して設定。
+   粒子はカード底に到達してから消える。未計測時は 160px をフォールバックとして使う) */
+@keyframes dash-fx-fall {
+  0%   { transform: translate(0, 0) rotate(0deg) scale(1); opacity: 0; }
+  10%  { opacity: 0.9; }
+  45%  { transform: translate(14px, calc(var(--fx-drop, 160px) * 0.45)) rotate(160deg) scale(0.92); opacity: 0.9; }
+  85%  { transform: translate(21px, calc(var(--fx-drop, 160px) * 0.82)) rotate(260deg) scale(0.88); opacity: 0.85; }
+  100% { transform: translate(26px, var(--fx-drop, 160px)) rotate(320deg) scale(0.86); opacity: 0; }
+}
+
+/* 梅雨の降り注ぎ: 傾き角 var(--fx-tilt) は全 keyframe で同一（回転しない）。
+   Y は 0 から --fx-drop まで単調に下り、傾きに合わせた横漂移は 9px まで。大きさは変えない */
+@keyframes dash-fx-rain {
+  0%   { transform: translate(0, 0) rotate(var(--fx-tilt, 18deg)) scale(1); opacity: 0; }
+  10%  { transform: translate(1px, calc(var(--fx-drop, 160px) * 0.1)) rotate(var(--fx-tilt, 18deg)) scale(1); opacity: 0.9; }
+  45%  { transform: translate(4px, calc(var(--fx-drop, 160px) * 0.45)) rotate(var(--fx-tilt, 18deg)) scale(1); opacity: 0.9; }
+  85%  { transform: translate(7px, calc(var(--fx-drop, 160px) * 0.85)) rotate(var(--fx-tilt, 18deg)) scale(1); opacity: 0.85; }
+  100% { transform: translate(9px, var(--fx-drop, 160px)) rotate(var(--fx-tilt, 18deg)) scale(1); opacity: 0; }
+}
+
+/* 上昇系も同じ距離（カード上端に到達してから消える） */
+@keyframes dash-fx-rise {
+  0%   { transform: translate(0, 0) rotate(-6deg) scale(0.9); opacity: 0; }
+  15%  { opacity: 0.9; }
+  50%  { transform: translate(-10px, calc(var(--fx-drop, 160px) * -0.5)) rotate(6deg) scale(1); opacity: 0.9; }
+  85%  { transform: translate(-17px, calc(var(--fx-drop, 160px) * -0.85)) rotate(-2deg) scale(1.02); opacity: 0.85; }
+  100% { transform: translate(-22px, calc(var(--fx-drop, 160px) * -1)) rotate(-4deg) scale(1.04); opacity: 0; }
+}
+
+@keyframes dash-fx-twinkle {
+  0%, 100% { opacity: 0; transform: scale(0.72) translateY(0); }
+  50%      { opacity: 0.9; transform: scale(1.12) translateY(10px); }
+}
+
+/* 動きが苦手なユーザーへの配慮: 粒子レイヤーは隠す。テーマは開発・QA 用プレビューパネルの静的スウォッチで確認する */
+@media (prefers-reduced-motion: reduce) {
+  .dash-fx-layer { display: none; }
+}
+
+/* 開発・QA 用プレビューパネル（労いカードのアニメーションと教員への労いメッセージを全ユーザーのダッシュボード最下部で確認する） */
+#dash-fx-dev-panel {
+  background-color: var(--bg-card);
+  border-color: var(--border-divider);
+}
+
+#fxp-swatches span {
+  opacity: 0.9;
+  line-height: 1.25;
+}
+

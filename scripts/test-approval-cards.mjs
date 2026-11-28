@@ -1,0 +1,601 @@
+/**
+ * 職員室向け簡易承認カード UI 検証（実ブラウザ2端末・Socket 追従・チャット惰性作成）
+ *
+ * 検証項目（15項目）:
+ *  1. 一覧描画（種別バッヂ・タイトル14px太字・回答数 x/y・行高35px・幅95%・行クリックのリング3px・未回答マーカ）
+ *  2. 作成モーダルの7条件（種類・タイトル・内容・選択肢・全員に送る・送信対象名簿・作成ボタン）
+ *  3. フィルタ（承認 / 自分が未回答 / 自分の起案）
+ *  4. 詳細（起案者：未回答者一覧／対象者：回答ボタンは選択まで無効）
+ *  5. 回答確定（回答一覧に自分の行、二回答は 409＝UNIQUE(card_id,user_id)）
+ *  6. Socket 追従（card:responded で相手の詳細が 1/N に自動追従、card:chat_opened で部屋が並ぶ）
+ *  7. チャット惰性作成（【承認】接頭辞の WORKFLOW 部屋、DB に card_id、チャットタブで開く、発言が双方向追従）
+ *  8. 出欠のボタン語（参加／欠席）と期限経過後の回答フォーム非表示、選択肢式アンケート、記述式アンケート
+ *
+ * 必要環境: puppeteer-core と Chrome/Chromium、サーバー稼働（https://127.0.0.1:3443）、certs/issystem-ca.crt
+ * 実行: node scripts/test-approval-cards.mjs   （先に npm run db:seed）
+ *  options: UI_BASE=https://127.0.0.1:3443 UI_PASS=password123 CHROME_PATH=/usr/bin/google-chrome
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import https from 'node:https';
+import { fileURLToPath } from 'node:url';
+import puppeteer from 'puppeteer-core';
+import { Client } from 'pg';
+import config from '../config/default.js';
+import './no-proxy.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const BASE = process.env.UI_BASE || 'https://127.0.0.1:3443';
+const PASS = process.env.UI_PASS || 'password123';
+const CA = fs.readFileSync(path.join(ROOT, 'certs', 'issystem-ca.crt'), 'utf8');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function findChrome() {
+  const candidates = [
+    process.env.CHROME_PATH,
+    '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  ].filter(Boolean);
+  for (const p of candidates) if (fs.existsSync(p)) return p;
+  throw new Error('Chrome/Chromium が見つかりません。CHROME_PATH 環境変数でパスを指定してください。');
+}
+
+const failures = [];
+const check = (name, ok, detail) => {
+  const suffix = detail ? ' -> ' + JSON.stringify(detail) : '';
+  console.log('  ' + (ok ? 'PASS' : 'FAIL') + ' - ' + name + suffix);
+  if (!ok) failures.push(name);
+};
+
+/** CA を渡す API 呼び出し（自己署名チェーンを弾かない） */
+function api(pathname, opts) {
+  const u = new URL(BASE + pathname);
+  const method = (opts && opts.method) || 'GET';
+  const payload = opts && opts.body ? JSON.stringify(opts.body) : null;
+  const headers = { 'Content-Type': 'application/json' };
+  if (payload) headers['Content-Length'] = String(Buffer.byteLength(payload));
+  if (opts && opts.token) headers.Authorization = 'Bearer ' + opts.token;
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      { hostname: u.hostname, port: u.port || 443, path: u.pathname + u.search, method, headers, ca: [CA] },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          const t = Buffer.concat(chunks).toString('utf8');
+          resolve({ status: res.statusCode, json: t ? JSON.parse(t) : null });
+        });
+      }
+    );
+    req.on('error', reject);
+    if (payload) req.end(payload);
+    else req.end();
+  });
+}
+
+/** 在籍中の非管理者を2名（起案者 A・送信対象 B）実 DB から選ぶ（UI_USER / UI_USER2 で指名可） */
+async function discoverUsers() {
+  const db = new Client(config.db);
+  await db.connect();
+  const rows = await db.query(
+    "SELECT id, staff_code, name FROM users WHERE COALESCE(is_active, true) AND role <> 'ADMIN' ORDER BY staff_code"
+  );
+  const u1 = process.env.UI_USER ? rows.rows.find((r) => r.staff_code === process.env.UI_USER) : rows.rows[0];
+  const u2 = process.env.UI_USER2 ? rows.rows.find((r) => r.staff_code === process.env.UI_USER2) : rows.rows[1];
+  return { a: u1, b: u2, db };
+}
+
+const login = async (browser, staffCode) => {
+  const page = await browser.newPage();
+  page.on('pageerror', (e) => console.log('[page js error] ' + e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') console.log('[console error] ' + m.text());
+  });
+  page.on('response', async (r) => {
+    if (r.request().method() === 'POST' && r.url().includes('/api/approvals/cards')) {
+      const body = await r.json().catch(() => null);
+      console.log('  [POST ' + r.status() + '] ' + JSON.stringify(body).slice(0, 120));
+    }
+  });
+  await page.setViewport({ width: 1280, height: 900 });
+  await page.goto(BASE, { waitUntil: 'networkidle2' });
+  console.log('  login: page loaded for ' + staffCode);
+  await page.type('#login-userid', staffCode);
+  await page.type('#login-password', PASS);
+  await page.evaluate(() => window.handleLoginClick());
+  await page.waitForSelector('#app-container:not(.hidden)', { timeout: 10000 });
+  await sleep(1400);
+  return page;
+};
+
+/** ページ側の socketClient（同じモジュールインスタンス）にリッスンを足して受信を記録する */
+const hookEvents = async (page, evs) => {
+  await page.evaluate(async (evs) => {
+    const mod = await import('/js/socket.js');
+    window.__ev = [];
+    for (const e of evs) mod.socketClient.on(e, (d) => window.__ev.push({ e: e, d: d }));
+    window.__evFind = (e) => window.__ev.filter((x) => x.e === e);
+  }, evs);
+};
+
+const snap = (page) => page.evaluate(() => window.__cardsSnap());
+const rowTexts = (page) =>
+  page.evaluate(() =>
+    Array.from(document.querySelectorAll('#cards-list [data-card-id]')).map((r) => r.textContent.replace(/\s+/g, ' ').trim())
+  );
+const openApprovalTab = (page) => page.evaluate(() => document.querySelector('a[data-tab="approval"]').click());
+const openChatTab = (page) => page.evaluate(() => document.querySelector('a[data-tab="chat"]').click());
+const filterBy = async (page, f) => {
+  await page.evaluate((f) => document.querySelector('.card-filter-btn[data-card-filter="' + f + '"]').click(), f);
+  await sleep(400);
+  const s = await snap(page);
+  return { filter: s.filter, rows: s.rows.length, texts: await rowTexts(page) };
+};
+const detailState = (page) =>
+  page.evaluate(() => ({
+    open: !document.getElementById('card-detail-modal').classList.contains('hidden'),
+    title: document.getElementById('card-detail-title').textContent.replace(/\s+/g, ' ').trim(),
+    meta: document.getElementById('card-detail-meta').textContent.replace(/\s+/g, ' ').trim(),
+    formVisible: !document.getElementById('card-respond-form').classList.contains('hidden'),
+    choices: Array.from(document.querySelectorAll('#card-choice-area .card-choice-btn')).map((b) => b.textContent.trim()),
+    respondDisabled: document.getElementById('card-respond-btn').disabled,
+    responses: Array.from(document.querySelectorAll('#card-responses > div')).map((d) => d.textContent.replace(/\s+/g, ' ').trim()),
+    unansVisible: !document.getElementById('card-unanswered').classList.contains('hidden'),
+    unans: document.getElementById('card-unanswered').textContent.replace(/\s+/g, ' ').trim(),
+  }));
+const chatState = (page) =>
+  page.evaluate(() => ({
+    chatActive: !!document.getElementById('view-chat') && document.getElementById('view-chat').classList.contains('active'),
+    channels: Array.from(document.querySelectorAll('#chat-channels-list button[data-channel-id]')).map((b) => ({
+      id: b.getAttribute('data-channel-id'),
+      name: b.textContent.replace(/\s+/g, ' ').trim(),
+      active: b.classList.contains('active'),
+    })),
+    activeTitle: (document.getElementById('chat-active-title') || {}).textContent || '',
+    messages: Array.from(document.querySelectorAll('#chat-messages-container [data-msg-id]')).map((m) =>
+      m.textContent.replace(/\s+/g, ' ').trim()
+    ),
+  }));
+
+/** 作成モーダルを実クリック・実入力で送る（モーダル内で実マウス、フォームは requestSubmit） */
+/** トーストは右上固定でクリックの妨害になり得るため、実クリック前に片付ける（UI の検証対象ではない） */
+const clearToasts = (page) =>
+  page.evaluate(() => {
+    const c = document.getElementById('toast-container');
+    if (c) Array.from(c.children).forEach((n) => n.remove());
+  });
+
+/** 実入力（value セット＋input 送出）。背景タブでも届くため keyboard type を使わない */
+const fill = (page, id, value) =>
+  page.evaluate(
+    (id, v) => {
+      const el = document.getElementById(id);
+      el.value = v;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    },
+    id,
+    value
+  );
+
+/** 行クリック（詳細を開く）は DOM クリックで十分（描画安定待ち不要） */
+const clickRow = (page, id) =>
+  page.evaluate((id) => { const el = document.querySelector('#cards-list [data-card-id="' + id + '"]'); if (el === null) { window.__missing = id; return; } el.click(); window.__lastClick = id; }, id);
+
+async function createCard(page, opt) {
+  await page.bringToFront();
+  await clearToasts(page);
+  await openApprovalTab(page);
+  await sleep(500);
+  await page.keyboard.press('Escape');
+  await sleep(250);
+  await page.click('#card-create-btn');
+  await page.waitForSelector('#card-create-modal:not(.hidden)', { timeout: 8000 });
+  await page.select('#card-type', opt.type);
+  const area = await page.evaluate(() => ({
+    labelHidden: document.getElementById('card-options-label').classList.contains('hidden'),
+    textareaHidden: document.getElementById('card-options').classList.contains('hidden'),
+  }));
+  await fill(page, 'card-title', opt.title);
+  await fill(page, 'card-body', opt.body);
+  if (opt.due) await fill(page, 'card-due-at', opt.due);
+  if (opt.options) {
+    if (area.labelHidden) throw new Error('SURVEY で選択肢欄が現れない');
+    await fill(page, 'card-options', opt.options);
+  }
+  if (opt.all)
+    await page.evaluate(() => {
+      const c = document.getElementById('card-target-all');
+      if (!c.checked) c.click();
+    });
+  const targetState = await page.evaluate(() => {
+    const boxes = Array.from(document.querySelectorAll('#card-target-list input'));
+    return { allChecked: boxes.length > 0 && boxes.every((c) => c.checked && c.disabled) };
+  });
+  await page.click('#card-create-form button[type=submit]');
+  await sleep(1500);
+  return { area, targetState };
+}
+
+const pickChoice = (page, label) =>
+  page.evaluate((label) => {
+    const bs = Array.from(document.querySelectorAll('#card-choice-area .card-choice-btn'));
+    const b = bs.find((x) => x.textContent.trim() === label);
+    b.click();
+    return { active: b.classList.contains('active'), disabled: document.getElementById('card-respond-btn').disabled };
+  }, label);
+
+const sendResponse = (page, comment) =>
+  page.evaluate((c) => {
+    const input = document.getElementById('card-comment');
+    input.value = c;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    document.getElementById('card-respond-form').requestSubmit();
+  }, comment);
+
+const chatSend = (page, text) =>
+  page.evaluate((t) => {
+    const ta = document.getElementById('chat-input-message');
+    ta.value = t;
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    document.getElementById('chat-send-form').requestSubmit();
+  }, text);
+
+/** チャットの一覧から特定部屋を選ぶ（DOM クリック） */
+const openChannel = (page, roomId) =>
+  page.evaluate(
+    (id) => {
+      const btn = document.querySelector('#chat-channels-list button[data-channel-id="' + id + '"]');
+      if (btn) btn.click();
+      return !!btn;
+    },
+    roomId
+  );
+
+const toastTexts = (page) =>
+  page.evaluate(() =>
+    Array.from(document.querySelectorAll('#toast-container > div')).map((t) => t.textContent.replace(/\s+/g, ' ').trim())
+  );
+const tokenOf = (page) => page.evaluate(() => localStorage.getItem('is_system_jwt_token_v251'));
+const rowFor = async (page, title) => (await rowTexts(page)).find((t) => t.includes(title)) || null;
+const evOf = (page, e) => page.evaluate((e) => window.__evFind(e), e);
+
+const users = await discoverUsers();
+const usersReady = Boolean(users.a && users.b);
+if (!usersReady) {
+  console.log('FAIL - 検証用ユーザーが2名見つかりません（先に npm run db:seed）');
+  await users.db.end();
+  process.exitCode = 1;
+}
+
+// 全員に送る（target_all）の送信対象数 = 在籍中の教職員数（サーバー側の対象計算と同じ）
+const activeCount = Number((await users.db.query('SELECT COUNT(*)::int AS n FROM users WHERE COALESCE(is_active, true)', [])).rows[0].n);
+
+const browser = await puppeteer.launch({
+  executablePath: findChrome(),
+  headless: 'new',
+  ignoreHTTPSErrors: true,
+  protocolTimeout: 600000,
+  args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--ignore-certificate-errors'],
+});
+
+const pageA = await login(browser, users.a.staff_code);
+console.log('login A ok:', users.a.staff_code, users.a.name);
+const pageB = await login(browser, users.b.staff_code);
+console.log('login B ok:', users.b.staff_code, users.b.name);
+await hookEvents(pageA, ['card:created', 'card:responded', 'card:chat_opened']);
+await hookEvents(pageB, ['card:created', 'card:responded']);
+console.log('hooks installed');
+await openApprovalTab(pageA);
+await sleep(900);
+console.log('A on approval tab');
+await openApprovalTab(pageB);
+await sleep(900);
+console.log('B on approval tab');
+
+pageA.on('pageerror', (e) => console.log('PAGEERROR A:', e.message));
+pageB.on('pageerror', (e) => console.log('PAGEERROR B:', e.message));
+
+// 実マウス操作は前面のタブ（pageB）で行い、pageA は背景として Socket 追従と状態実測の役割にする
+const CREATOR = pageB;
+const RESP = pageA;
+
+const main = async () => {
+const ts = Date.now();
+const TITLE = 'UI検証承認 ' + ts;
+const before = await snap(CREATOR);
+
+// ---- 1. 作成（承認カード・全員対象）----
+const made = await createCard(CREATOR, { type: 'APPROVAL', title: TITLE, body: '運動場使用の承認申請', all: true });
+const modalClosed = await CREATOR.evaluate(() => document.getElementById('card-create-modal').classList.contains('hidden'));
+check('承認カードでは選択肢欄（注釈欄）が非表示', made.area.labelHidden && made.area.textareaHidden, made.area);
+check('全員に送るで個別チェックは全チェック＋押下不可', made.targetState.allChecked, made.targetState);
+check('作成後にモーダルが閉じる', modalClosed);
+
+const after = await snap(CREATOR);
+const newId = after.rows.find((id) => !before.rows.includes(id));
+check('作成で一覧に1件増える', after.count === before.count + 1 && !!newId, { before: before.count, after: after.count });
+
+const rowA = await rowFor(CREATOR, TITLE);
+check('起案者も対象に自動加入するので自分の起案行は未回答マーカ＋回答数0', rowA && rowA.includes('未回答') && /\b0\//.test(rowA), rowA);
+
+const css = await CREATOR.evaluate(() => {
+  const el = document.querySelector('#cards-list [data-card-title]');
+  const cs = getComputedStyle(el);
+  return {
+    fontSize: cs.fontSize,
+    weight: cs.fontWeight,
+    rowH: Math.round(el.closest('[data-card-id]').getBoundingClientRect().height),
+  };
+});
+check('タイトルは14px・太字（700以上）', css.fontSize === '14px' && Number(css.weight) >= 700, css);
+check('カード行の高さは44px以下', css.rowH <= 44, css);
+
+// ---- 2. カード行クリックのリング（3px）と行の寸法（高35px・幅95%）----
+const rowSel = '#cards-list [role="button"]';
+await CREATOR.click(rowSel);   // 実マウスクリック（:focus が入る）
+await sleep(700);
+const ringCss = await CREATOR.evaluate(() => {
+  const row = document.querySelector('#cards-list [role="button"]:focus');
+  if (!row) return { focused: false };
+  const cs = getComputedStyle(row);
+  const list = document.getElementById('cards-list');
+  const rowRect = row.getBoundingClientRect();
+  return {
+    focused: true,
+    outline: cs.outlineWidth,
+    outlineStyle: cs.outlineStyle,
+    offset: cs.outlineOffset,
+    border: cs.borderTopWidth + ' ' + cs.borderTopStyle,
+    radius: cs.borderTopLeftRadius,
+    bg: cs.backgroundColor,
+    rowH: Math.round(rowRect.height),
+    widthRatio: Math.round((rowRect.width / list.getBoundingClientRect().width) * 100),
+    detailOpen: !document.getElementById('card-detail-modal').classList.contains('hidden'),
+  };
+});
+check(
+  'カード行クリックのリングは3px（outline-offset 2px）。カード枠（2px実線）と角丸（13.125px＝0.75rem）・背景面は変わらない',
+  ringCss.focused &&
+    ringCss.outline === '3px' &&
+    ringCss.outlineStyle !== 'none' &&
+    ringCss.offset === '2px' &&
+    ringCss.border === '2px solid' &&
+    ringCss.radius === '13.125px' &&
+    ringCss.bg !== 'rgba(0, 0, 0, 0)',
+  ringCss
+);
+check(
+  'カード行は列幅の95%（余白5%）、高さは35px、クリックで詳細モーダルが開く',
+  ringCss.widthRatio === 95 && ringCss.rowH === 35 && ringCss.detailOpen,
+  ringCss
+);
+await CREATOR.evaluate(() => document.querySelector('#card-detail-modal .modal-close').click());
+
+// ---- 3. 作成モーダルの7条件（種類・タイトル・内容・選択肢・全員に送る・送信対象名簿・作成ボタン）----
+await CREATOR.evaluate(() => document.getElementById('card-create-btn').click());
+await sleep(600);
+const form = await CREATOR.evaluate(() => {
+  const ids = ['card-type', 'card-title', 'card-body', 'card-options', 'card-target-all', 'card-target-list', 'card-create-btn'];
+  return {
+    missing: ids.filter((id) => !document.getElementById(id)),
+    modalOpen: !document.getElementById('card-create-modal').classList.contains('hidden'),
+    targets: document.querySelectorAll('#card-target-list input[type="checkbox"]').length,
+  };
+});
+check(
+  'カード作成モーダルは7条件が揃い、送信対象名簿のチェック（user:<id>）が並ぶ',
+  form.missing.length === 0 && form.modalOpen && form.targets > 0,
+  form
+);
+await CREATOR.evaluate(() => document.querySelector('#card-create-modal .modal-close').click());
+
+// ---- 4. フィルタ ----
+const fA = await filterBy(CREATOR, 'APPROVAL');
+check('承認フィルタは承認カードのみ', fA.filter === 'APPROVAL' && fA.rows >= 1 && fA.texts.every((t) => t.includes('承認')), fA);
+const fMine = await filterBy(CREATOR, 'MY_CREATED');
+check('自分の起案フィルタに新カードが入る', fMine.texts.some((t) => t.includes(TITLE)), { rows: fMine.rows });
+const fP = await filterBy(RESP, 'MY_PENDING');
+check('B の「自分が未回答」に新カードが入る', fP.texts.some((t) => t.includes(TITLE)), fP.texts.length);
+await filterBy(CREATOR, 'ALL');
+await filterBy(RESP, 'ALL');
+
+// ---- 3. 起案者の詳細 ----
+await clickRow(CREATOR, newId);
+await sleep(1100);
+const dA = await detailState(CREATOR);
+check('起案者の詳細にタイトル・起案者・対象人数', dA.open && dA.title.includes(TITLE) && dA.meta.includes('起案者') && dA.meta.includes('名'), { meta: dA.meta });
+check('起案者も回答できる（起案者は対象に自動加入・承認／戻すボタンが出る）', dA.formVisible && dA.choices.includes('承認') && dA.choices.includes('戻す'), { formVisible: dA.formVisible, choices: dA.choices });
+check('起案者には未回答者一覧が出、相手の氏名が並ぶ', dA.unansVisible && dA.unans.includes('未回答') && dA.unans.includes(users.a.name), dA.unans);
+
+// ---- 4. 対象者の詳細と回答ボタン ----
+await clickRow(RESP, newId);
+await sleep(1100);
+const dB = await detailState(RESP);
+check('B の詳細に承認／戻すボタン', dB.formVisible && dB.choices.includes('承認') && dB.choices.includes('戻す'), dB.choices);
+check('選択前は「送る」が無効', dB.respondDisabled === true);
+const picked = await pickChoice(RESP, '承認');
+check('選択で「送る」が有効化', picked.active && picked.disabled === false, picked);
+
+// ---- 5. 回答確定 ----
+await sendResponse(RESP, '使用日時を守ります');
+await sleep(1400);
+const dB2 = await detailState(RESP);
+check(
+  '回答後はフォームが消え、回答一覧に自分の行とコメント',
+  !dB2.formVisible && dB2.responses.some((r) => r.includes(users.a.name) && r.includes('承認') && r.includes('使用日時を守ります')),
+  dB2.responses
+);
+check('回答成功トースト', (await toastTexts(RESP)).some((t) => t.includes('回答しました')));
+const rowB = await rowFor(RESP, TITLE);
+check('B の一覧行のマーカが未回答→承認', rowB && rowB.includes('承認') && !rowB.includes('未回答'), rowB);
+
+const res = await api('/api/approvals/cards/' + newId + '/respond', {
+  method: 'POST',
+  body: { choice: 'APPROVE' },
+  token: await tokenOf(RESP),
+});
+check(
+  '二回答は 409（回答は1回きり。DB の UNIQUE(card_id,user_id) が守る）',
+  res.status === 409,
+  { status: res.status, body: res.json }
+);
+// ---- 6. Socket 追従（B の回答が A の開いている詳細に届く）----
+await sleep(1200);
+const evResp = await evOf(CREATOR, 'card:responded');
+check('A に card:responded が届く', evResp.length >= 1, { n: evResp.length });
+const dA2 = await detailState(CREATOR);
+check(
+  `A の詳細が Socket で自動追従し回答 1/${activeCount} と未回答 ${activeCount - 1} へ戻る（在籍教職員 ${activeCount} 名）`,
+  dA2.meta.includes(`回答 1/${activeCount}`) && dA2.unans.includes(`未回答 ${activeCount - 1}`),
+  { meta: dA2.meta, unans: dA2.unans, activeCount }
+);
+
+// ---- 7. チャット惰性作成（起案者が実クリックで開き、相手へ Socket で届く）----
+const chatOpenCount = (await evOf(RESP, 'card:chat_opened')).length;
+await CREATOR.bringToFront();
+await clearToasts(CREATOR);
+await sleep(200);
+await CREATOR.click('#card-open-chat-btn');
+await sleep(2600);
+const csCreate = await chatState(CREATOR);
+const roomId = 'chat_card_' + newId;
+const roomCreate = csCreate.channels.find((c) => c.id === roomId);
+check('起案者のチャットタブで専用部屋が開く（部屋名に【承認】・ヘッダーはカードタイトル）', csCreate.chatActive && !!roomCreate && roomCreate.name.includes('【承認】') && roomCreate.active && csCreate.activeTitle.includes(TITLE), {
+  chatActive: csCreate.chatActive,
+  room: roomCreate && roomCreate.name,
+  activeTitle: csCreate.activeTitle,
+});
+
+const dbRow = await users.db.query(
+  'SELECT c.chat_channel_id, ch.card_id, ch.type FROM simple_cards c JOIN chat_channels ch ON ch.id = c.chat_channel_id WHERE c.id = $1',
+  [newId]
+);
+check(
+  'DB に専用部屋が刻まれる（chat_card_ の id・card_id・WORKFLOW）',
+  dbRow.rows.length === 1 &&
+    dbRow.rows[0].chat_channel_id === roomId &&
+    dbRow.rows[0].card_id === newId &&
+    dbRow.rows[0].type === 'WORKFLOW',
+  dbRow.rows[0]
+);
+
+await sleep(1600);
+const evChatResp = await evOf(RESP, 'card:chat_opened');
+const csResp = await chatState(RESP);
+const roomResp = csResp.channels.find((c) => c.id === roomId);
+check(
+  '相手に card:chat_opened が届き、同じ部屋が一覧へ並ぶ',
+  evChatResp.length > chatOpenCount && !!roomResp && roomResp.name.includes('【承認】'),
+  { n: evChatResp.length, room: roomResp && roomResp.name }
+);
+
+// ---- 8. 部屋での発言が相手へ追従 ----
+await openChatTab(RESP);
+await sleep(900);
+const opened = await openChannel(RESP, roomId);
+await sleep(1200);
+const say = 'チャット検証 ' + ts;
+await chatSend(RESP, say);
+await sleep(1800);
+const msResp = (await chatState(RESP)).messages;
+const msCreate = (await chatState(CREATOR)).messages;
+check('相手が部屋を選んで発言でき、自分の部屋に出る', opened && msResp.some((m) => m.includes(say)), { opened, n: msResp.length });
+check('起案者の同じ部屋へ発言が追従する', msCreate.some((m) => m.includes(say)), { n: msCreate.length });
+
+// ---- 9. アンケート（記述式→選択肢式）----
+const SURVEY_D = 'UI検証記述アンケート ' + ts;
+await createCard(CREATOR, { type: 'SURVEY', title: SURVEY_D, body: '記述式アンケート', all: true });
+const afterSurveyD = await snap(CREATOR);
+const surveyDId = afterSurveyD.rows.find((id) => !after.rows.includes(id));
+check('記述式アンケートカードが作成される', !!surveyDId, { n: afterSurveyD.rows.length, before: after.rows.length });
+await clickRow(CREATOR, surveyDId);
+await sleep(1000);
+const dSurveyD = await detailState(CREATOR);
+check('記述式アンケートは選択ボタンが無く「送る」が無効', dSurveyD.choices.length === 0 && dSurveyD.formVisible && dSurveyD.respondDisabled, dSurveyD.choices);
+await sendResponse(CREATOR, '記述の回答');
+await sleep(1200);
+const dSurveyD2 = await detailState(CREATOR);
+check('記述式アンケートはコメントだけで回答できる', !dSurveyD2.formVisible && dSurveyD2.responses.some((r) => r.includes(users.a.name) && r.includes('記述の回答')), dSurveyD2.responses);
+
+const SURVEY = 'UI検証アンケート ' + ts;
+await createCard(CREATOR, { type: 'SURVEY', title: SURVEY, body: '任意アンケート', options: 'はい\nいいえ', all: true });
+const afterSurvey = await snap(CREATOR);
+const surveyId = afterSurvey.rows.find((id) => !afterSurveyD.rows.includes(id));
+check('選択肢付きアンケートカードが作成される', !!surveyId, { surveyId });
+await clickRow(CREATOR, surveyId);
+await sleep(1000);
+const dSurvey = await detailState(CREATOR);
+check('選択肢式アンケートは選択肢ボタンが出、選択前は「送る」が無効', dSurvey.choices.length === 2 && dSurvey.choices.includes('はい') && dSurvey.choices.includes('いいえ') && dSurvey.formVisible && dSurvey.respondDisabled, dSurvey.choices);
+const pickOption = await CREATOR.evaluate(() => {
+  const b = document.querySelector('#card-choice-area [data-option-id]');
+  b.click();
+  return { label: b.textContent.trim(), disabled: document.getElementById('card-respond-btn').disabled };
+});
+check('選択肢式アンケートは選択肢ラベルで選べる', pickOption.label === 'はい' && pickOption.disabled === false, pickOption);
+await sendResponse(CREATOR, '');
+await sleep(1400);
+const dSurvey2 = await detailState(CREATOR);
+check('選択肢式アンケートはボタンだけで回答できる', !dSurvey2.formVisible && dSurvey2.responses.some((r) => r.includes(users.a.name) && r.includes('はい')), dSurvey2.responses);
+
+// ---- 10. 出欠（参加／欠席のボタン語）----
+const ATT = 'UI検証出欠 ' + ts;
+await createCard(CREATOR, { type: 'ATTENDANCE', title: ATT, body: '出欠確認', all: true });
+const afterAtt = await snap(CREATOR);
+const attId = afterAtt.rows.find((id) => !afterSurvey.rows.includes(id));
+await clickRow(RESP, attId);
+await sleep(1000);
+const dAtt = await detailState(RESP);
+check('出欠カードは参加／欠席ボタン', dAtt.choices.includes('参加') && dAtt.choices.includes('欠席'), dAtt.choices);
+await pickChoice(RESP, '欠席');
+await sendResponse(RESP, '');
+await sleep(1400);
+const rowAtt = await rowFor(RESP, ATT);
+check('出欠の回答マーカは欠席', rowAtt && rowAtt.includes('欠席'), rowAtt);
+
+// ---- 11. 期限経過後は回答フォーム非表示 ----
+const EXP = 'UI検証期限 ' + ts;
+const future = new Date(Date.now() + 2 * 60000).toLocaleString('sv-SE', { timeZone: 'Asia/Tokyo' }).substring(0, 16).replace(' ', 'T');
+await createCard(CREATOR, { type: 'ACKNOWLEDGE', title: EXP, body: '期限切れ検証', all: true, due: future });
+const afterExp = await snap(CREATOR);
+const expId = afterExp.rows.find((id) => !afterAtt.rows.includes(id));
+check('期限付きカードが作成される', !!expId, { expId, nExp: afterExp.rows.length, nAtt: afterAtt.rows.length });
+await users.db.query("UPDATE simple_cards SET due_at = (now() at time zone 'utc') - interval '1 hour' WHERE id = $1", [expId]);
+await filterBy(RESP, 'ALL');
+const expRow = await rowFor(RESP, 'UI検証期限');
+await clickRow(RESP, expId);
+await sleep(1100);
+const dExp = await detailState(RESP);
+check('期限経過のカードは回答フォームが出ず期限切れ表示', !dExp.formVisible && dExp.meta.includes('期限切れ'), { dExp, expRow, toast: (await toastTexts(RESP))[0] });
+
+// ---- 12. 作成通知の追従 ----
+const evCreatedB = await evOf(pageB, 'card:created');
+check('B に card:created が届く（新カードの通知）', evCreatedB.length >= 1, { n: evCreatedB.length });
+
+console.log('='.repeat(60));
+console.log(failures.length === 0 ? 'ALL UI CHECKS PASSED' : failures.length + ' 件の失敗');
+failures.forEach((f) => console.log('  FAIL: ' + f));
+
+await browser.close();
+await users.db.query("DELETE FROM simple_cards WHERE title LIKE 'UI検証%' AND created_at >= now() - interval '10 minutes'");
+await users.db.query("DELETE FROM chat_channels WHERE card_id IS NOT NULL AND name LIKE '%UI検証%'");
+await users.db.end();
+process.exitCode = failures.length > 0 ? 1 : 0;
+
+
+};
+
+if (usersReady) {
+  main().catch(async (e) => {
+    console.log('CRASH:', e.message);
+    console.log((e.stack || '').split('\n').slice(0, 6).join('\n'));
+    try {
+      await browser.close();
+    } catch {}
+    await users.db.end();
+    process.exitCode = 1;
+  });
+}
+

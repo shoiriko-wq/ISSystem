@@ -1,0 +1,58 @@
+# 依存モジュール (Gitに含めない)
+node_modules/
+
+# 環境設定・秘密鍵
+.env
+.env.local
+*.pem
+*.key
+# プライベートCA・サーバー証明書の鍵と証明書（配布用CAページで配るためGitに入れない）
+certs/
+*.p12
+*.pfx
+*.csr
+
+# SQLite データベース実ファイル & WAL アーティファクト (Gitに含めない)
+*.sqlite
+*.sqlite-journal
+*.sqlite-shm
+*.sqlite-wal
+
+# ログファイル
+*.log
+logs/
+# UI検証スクリーンショット出力 (Gitに含めない)
+scripts/output/
+# 検証用一時成果物と実行時データ (Gitに含めない・コードが必要時に作成する)
+data/
+nohup.out
+*.tmp
+tmp-probe.mjs
+tmp-*.mjs
+tmp-*.js
+tmp*.mjs
+tmp*.js
+tmp*.txt
+tmpdbg*.mjs
+scripts/tmp-*
+probe-*.mjs
+t-*.mjs
+t-*.sh
+t-head-*
+tmp/
+scripts/tmp/
+ui*.txt
+t*.txt
+vd*.txt
+api*.txt
+mail-*.txt
+health.json
+audit-resolve.json
+# 稼働中のローカル運用データ（学校固有の実データ・メールキャッシュ・稼働ログはGitに入れない）
+mail_sent.json
+mail*.json
+.env.*
+!.env.example
+!.env.advanced.example
+
+prompt.txt

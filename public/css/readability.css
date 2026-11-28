@@ -1,0 +1,1102 @@
+/* ==========================================================================
+   ISSystem Readability & Contrast Layer (視認性・コントラスト調整レイヤー)
+   Load AFTER base.css / theme.css / components.css / animations.css.
+
+   Purpose:
+   1. Raise the minimum text size (teachers with low vision) + comfortable line spacing
+   2. Enlarge small icons and make strokes thicker
+   3. Strengthen contrast: page background vs card/frame background, thicker borders
+   4. Emphasize hover / focus states (ring, glow, lift)
+   All overrides read the raw palette (--base-*) so no circular token references occur.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Global typography scale
+   -------------------------------------------------------------------------- */
+html {
+  font-size: 17.5px;            /* rem scale +~10% => spacing, icons, paddings grow together */
+}
+
+body {
+  letter-spacing: 0.012em;
+  word-spacing: 0.06em;
+  line-height: 1.65;
+  text-rendering: optimizeLegibility;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-weight: 800;
+  letter-spacing: 0;
+}
+
+/* --------------------------------------------------------------------------
+   2. Font-size floor for Tailwind text utilities (min ~16px, +~40% for tiny text)
+      !important is required because the Tailwind CDN injects its utilities late.
+   -------------------------------------------------------------------------- */
+.text-\[8px\],
+.text-\[9px\],
+.text-\[10px\],
+.text-\[11px\],
+.text-xs {
+  font-size: 1rem !important;
+  line-height: 1.6 !important;
+  letter-spacing: 0.015em;
+}
+/* Compact pills, badges & chips keep a small size + single line so they fit
+   inside tight containers (sidebar counters, status chips, exam tags). */
+body .rounded-full,
+body .badge,
+body .badge-count,
+body [class*="text-[9px]"],
+body [class*="text-[10px]"] {
+  font-size: 0.82rem !important;
+  line-height: 1.3 !important;
+  white-space: nowrap;
+}
+
+
+
+.text-sm {
+  font-size: 1.12rem !important;
+  line-height: 1.55 !important;
+}
+
+.text-base {
+  font-size: 1.28rem !important;
+  line-height: 1.5 !important;
+}
+
+.text-lg {
+  font-size: 1.48rem !important;
+  line-height: 1.45 !important;
+}
+
+.text-xl {
+  font-size: 1.8rem !important;
+  line-height: 1.4 !important;
+}
+
+.text-2xl {
+  font-size: 2.15rem !important;
+  line-height: 1.35 !important;
+}
+
+.text-3xl {
+  font-size: 2.55rem !important;
+  line-height: 1.3 !important;
+}
+
+.text-4xl {
+  font-size: 3rem !important;
+  line-height: 1.25 !important;
+}
+
+/* Monospace meta info stays readable */
+.font-mono {
+  letter-spacing: 0.02em;
+}
+
+/* --------------------------------------------------------------------------
+   3. Icon scale (small icons get bigger, strokes get thicker)
+   -------------------------------------------------------------------------- */
+svg.lucide,
+svg[data-lucide] {
+  stroke-width: 2.4px;
+}
+
+.w-3.h-3,
+.w-3\.5\.h-3\.5,
+svg.w-3.h-3,
+svg.w-3\.5.h-3\.5 {
+  width: 1.25rem !important;
+  height: 1.25rem !important;
+}
+
+.w-4.h-4,
+svg.w-4.h-4 {
+  width: 1.5rem !important;
+  height: 1.5rem !important;
+}
+
+.w-5.h-5,
+svg.w-5.h-5 {
+  width: 1.75rem !important;
+  height: 1.75rem !important;
+}
+
+.w-6.h-6,
+svg.w-6.h-6 {
+  width: 2rem !important;
+  height: 2rem !important;
+}
+
+/* --------------------------------------------------------------------------
+   4. Controls: larger text + roomier hit areas
+   -------------------------------------------------------------------------- */
+input,
+select,
+textarea,
+button {
+  font-size: 1.02rem;
+}
+
+.input-field,
+.input-field.w-full,
+.input-field.p-2,
+input.input-field,
+select.input-field,
+textarea.input-field {
+  font-size: 1.05rem !important;
+  line-height: 1.5 !important;
+  padding: 0.7rem 0.9rem !important;
+  border-width: var(--border-width) !important;
+  border-color: var(--border-main) !important;
+}
+
+/* 検索欄: 左端の search アイコン (absolute, left-2.5〜left-3 + w-3.5〜w-4 = 右端 24〜28px) に対し、
+   padding shorthand の !important が Tailwind の pl-8/pl-9 (2rem/2.25rem) を 0.9rem (14.4px) へ潰して
+   プレースホルダ文字とアイコンが重なっていた。アイコン右端＋余白分の左パディングを 2クラス specificity で回復し、
+   プレースホルダを右へずらす（アイコン自体は absolute なので文字位置のみ調整） */
+.input-field.pl-8,
+.input-field.pl-9 {
+  padding-left: 2.5rem !important;
+}
+
+/* 全日未読ボタン（検索ボックスの右）は検索ボックスと同一設計にする。
+   components.css の btn-secondary は使わない（btn-secondary が 1.02rem !important を張るため、
+   ここ（読みやすさ用の最終ファイル）で検索ボックスと同じ 1.05rem・700・角丸 0.5rem・
+   2px 実線 1枚の border-main を直接張る。影は出さない（影はホバーのリング目的だけ）。
+   disabled（全日表示中）は中心日読み上げと同じ見た目に揃える。 */
+#view-bulletin #bulletin-btn-unread.bulletin-unread-btn.border.border-main {
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--text-main);
+  border-radius: 0.5rem;
+  border-width: var(--border-width-thick);
+  border-style: solid;
+  border-color: var(--border-main);
+  background-color: var(--bg-input);
+  box-shadow: none;
+}
+
+#view-bulletin #bulletin-btn-unread.bulletin-unread-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  color: var(--text-muted);
+}
+
+/* ホバーで 3px 浮く（影はホバーのリング目的だけ。リング = outline 3px + offset 2px = 5px） */
+#view-bulletin #bulletin-btn-unread.bulletin-unread-btn:hover {
+  transform: translateY(-3px);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  width: 1.15rem;
+  height: 1.15rem;
+  accent-color: var(--accent-primary);
+  cursor: pointer;
+}
+
+label {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* The invitation-code button is a saturated warning plate that keeps the default
+   dark ink: in light themes deepen the plate so white ink clears AA. */
+html[data-theme-mode='light'] #generate-invitation-btn,
+html[data-theme-mode='light'] .btn-primary.bg-warning,
+html[data-theme-mode='light'] .bg-warning.text-on-accent,
+html[data-theme-mode='light'] .bg-warning-strong.text-on-accent {
+  background-color: color-mix(in srgb, var(--warning) 45%, #000000) !important;
+  border-color: color-mix(in srgb, var(--warning) 45%, #000000) !important;
+  color: #ffffff !important;
+  text-shadow: var(--on-accent-shadow) !important;
+}
+
+/* Schedule category chips sit on the pastel fill, so the label takes the content
+   ink (the fill itself is already dark enough to keep the chip visible). */
+html[data-theme-mode="light"] .sched-cat-chip,
+html[data-theme-mode="light"] .sched-cat-chip .text-muted,
+html[data-theme-mode="light"] .sched-cat-chip .text-soft,
+html[data-theme-mode="light"] .sched-cat-chip .text-main,
+html[data-theme-mode="dark"] .sched-cat-chip,
+html[data-theme-mode="dark"] .sched-cat-chip .text-muted,
+html[data-theme-mode="dark"] .sched-cat-chip .text-soft,
+html[data-theme-mode="dark"] .sched-cat-chip .text-main {
+  color: var(--text-main) !important;
+}
+
+html[data-theme-mode="light"] .sched-cat-chip-unselected,
+html[data-theme-mode="dark"] .sched-cat-chip-unselected {
+  opacity: 0.85;
+}
+
+.btn-primary,
+.btn-secondary,
+.btn-danger {
+  font-size: 1.02rem !important;
+  letter-spacing: 0.02em;
+}
+
+.badge,
+.badge-count {
+  font-size: 0.9rem !important;
+  letter-spacing: 0.02em;
+  padding: 0.25rem 0.6rem !important;
+  border-width: var(--border-width) !important;
+}
+
+.badge-count {
+  min-width: 1.6rem;
+  height: 1.6rem;
+  font-size: 0.9rem !important;
+}
+
+.file-btn::-webkit-file-upload-button {
+  font-size: 0.95rem;
+  padding: 0.45rem 0.75rem;
+  border-width: 1.5px;
+}
+
+/* --------------------------------------------------------------------------
+   5. Tables & lists: thicker separators, taller rows
+   -------------------------------------------------------------------------- */
+table {
+  font-size: 1rem;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  border-bottom: var(--border-width) solid var(--border-divider) !important;
+  vertical-align: middle;
+}
+
+th {
+  font-weight: 800;
+  color: var(--text-main);
+  background-color: var(--bg-inset);
+}
+
+tbody tr {
+  transition: background-color var(--duration-fast) var(--ease-spring),
+              box-shadow var(--duration-fast) var(--ease-spring);
+}
+
+tbody tr:hover {
+  background-color: var(--bg-card-hover) !important;
+  box-shadow: inset var(--border-width-thick) 0 0 var(--accent-primary);
+}
+
+/* --------------------------------------------------------------------------
+   8. Frames: ページ共通の枠線ルール (loaded last => wins over components.css)
+
+      R1. セクションコンテナ (.card) は記事群を囲む 2px の実枠を描く。トップ3記事カード
+          (.card--framed) と同一の太さ・色で揃える（影で太さを擬装しない）。
+          .card-static と背景領域 bg-* は枠線を描かない「面」である。
+      R2. 枠線は、要素自身が border / border-x クラスを明示した箇所（リスト項目、チップ、
+          ボタン、入力欄）と区切り線 (border-b / border-t / border-l / 4px アクセントバー) にのみ描く。
+          セクション見出しの仕切り線は描かない（タイトルを囲む枠は不要）。
+      R3. モダル・チャット・座席表・アプリ骨格 (header / sidebar) と、4セクションの
+          記事カード (各リストの直下項目) の枠線は 2px で維持する。
+          セクション群全体を囲むグループ枠 (.dashboard-grid) は描かない。
+   -------------------------------------------------------------------------- */
+
+/* R1: 枠線を持たない面（外枠を撤去する領域）。
+   .card / .card--framed / ボタン系（base.css の @apply border）/ 明示的な border-* クラスは枠線を維持する */
+.card-static:not(.card--framed):not([class*="border"]),
+.glass-card:not([class*="border"]),
+.glass-panel:not([class*="border"]),
+.bg-surface:not([class*="btn-"]):not([class*="border"]),
+.bg-surface-strong:not([class*="btn-"]):not([class*="border"]),
+.bg-surface-soft:not([class*="btn-"]):not([class*="border"]),
+.bg-card:not([class*="btn-"]):not([class*="border"]),
+.bg-card-static:not([class*="btn-"]):not([class*="border"]),
+.bg-inset:not([class*="btn-"]):not([class*="border"]),
+.bg-accent-soft:not([class*="btn-"]):not([class*="border"]),
+.bg-accent-inset:not([class*="btn-"]):not([class*="border"]),
+.bg-accent-alt-soft:not([class*="btn-"]):not([class*="border"]),
+.bg-success-soft:not([class*="btn-"]):not([class*="border"]),
+.bg-success-inset:not([class*="btn-"]):not([class*="border"]),
+.bg-warning-soft:not([class*="btn-"]):not([class*="border"]),
+.bg-warning-inset:not([class*="btn-"]):not([class*="border"]),
+.bg-danger-soft:not([class*="btn-"]):not([class*="border"]),
+.bg-danger-inset:not([class*="btn-"]):not([class*="border"]),
+.bg-info-soft:not([class*="btn-"]):not([class*="border"]),
+.bg-info-inset:not([class*="btn-"]):not([class*="border"]),
+.bg-overlay:not([class*="btn-"]):not([class*="border"]) {
+  border-width: 0;
+  border-color: transparent;
+}
+
+/* R3: 骨格・モーダル・チャット・座席表・4セクションの記事カードは 2px の枠を維持
+   （記事カードはトップ3記事カードと同一の太さ・色で揃える） */
+#dash-pinned-bulletins > div.rounded-lg,
+#dash-news-summary > div.rounded-lg,
+#dash-today-facilities > div.rounded-lg,
+#dash-today-schedules > div.rounded-lg,
+.modal-card,
+.chat-layout,
+.chat-sidebar-channels,
+.seating-matrix-container,
+.theme-select-btn,
+.toast,
+.app-sidebar {
+  border-width: var(--border-width) !important;
+  border-style: solid;
+  border-color: var(--border-main) !important;
+}
+
+/* R2: 明示的な区切り線・枠線（面ルールより後に !important で復元する）。
+   注意: border-width の shorthand は 4 面すべてに展開されるため、方向指定クラス
+   (border-b / border-t / border-l / border-r / border-y / border-x) は指定面のみ復元する。
+   全周の枠は border / border-2 の宣言だけで作る（区切り線が全周枠に化けると、
+   内側の角丸ボックスと重なって「二重枠」になる）。 */
+.border,
+.border-2 {
+  border-width: var(--border-width) !important;
+  border-style: solid !important;
+}
+
+.border-b,
+.border-b-2,
+.border-b-accent,
+.border-b-warning {
+  border-bottom-width: var(--border-width) !important;
+  border-bottom-style: solid !important;
+}
+
+.border-t,
+.border-t-2,
+.border-t-accent {
+  border-top-width: var(--border-width) !important;
+  border-top-style: solid !important;
+}
+
+.border-l,
+.border-l-2,
+.border-l-warning,
+.border-l-danger,
+.border-l-success {
+  border-left-width: var(--border-width) !important;
+  border-left-style: solid !important;
+}
+
+.border-r,
+.border-r-2 {
+  border-right-width: var(--border-width) !important;
+  border-right-style: solid !important;
+}
+
+.border-y {
+  border-top-width: var(--border-width) !important;
+  border-top-style: solid !important;
+  border-bottom-width: var(--border-width) !important;
+  border-bottom-style: solid !important;
+}
+
+.border-x {
+  border-left-width: var(--border-width) !important;
+  border-left-style: solid !important;
+  border-right-width: var(--border-width) !important;
+  border-right-style: solid !important;
+}
+
+.border-l-4 {
+  border-left-width: 4px !important;
+}
+
+.border-r-4 {
+  border-right-width: 4px !important;
+}
+
+/* R2-派生: 周全周の枠線色クラスは「枠線を持つ合図」として width を復元する（入力欄・チップ・ボタン等）。
+   ただし方向指定クラス (border-b/t/l/r/x/y) を併用している要素は、その面だけでよいので全周化しない
+   （区切り線 + 色クラスで角張った外枠が生まれ、内側の角丸枠と二重になっていた）。 */
+.border-main:not([class*="border-t"]):not([class*="border-r"]):not([class*="border-b"]):not([class*="border-l"]):not([class*="border-x"]):not([class*="border-y"]),
+.border-strong:not([class*="border-t"]):not([class*="border-r"]):not([class*="border-b"]):not([class*="border-l"]):not([class*="border-x"]):not([class*="border-y"]),
+.border-divider:not([class*="border-t"]):not([class*="border-r"]):not([class*="border-b"]):not([class*="border-l"]):not([class*="border-x"]):not([class*="border-y"]),
+.border-muted:not([class*="border-t"]):not([class*="border-r"]):not([class*="border-b"]):not([class*="border-l"]):not([class*="border-x"]):not([class*="border-y"]),
+.border-accent:not([class*="border-t"]):not([class*="border-r"]):not([class*="border-b"]):not([class*="border-l"]):not([class*="border-x"]):not([class*="border-y"]),
+.border-accent-soft:not([class*="border-t"]):not([class*="border-r"]):not([class*="border-b"]):not([class*="border-l"]):not([class*="border-x"]):not([class*="border-y"]),
+.border-accent-strong:not([class*="border-t"]):not([class*="border-r"]):not([class*="border-b"]):not([class*="border-l"]):not([class*="border-x"]):not([class*="border-y"]),
+.border-accent-alt:not([class*="border-t"]):not([class*="border-r"]):not([class*="border-b"]):not([class*="border-l"]):not([class*="border-x"]):not([class*="border-y"]),
+.border-success:not([class*="border-t"]):not([class*="border-r"]):not([class*="border-b"]):not([class*="border-l"]):not([class*="border-x"]):not([class*="border-y"]),
+.border-success-soft:not([class*="border-t"]):not([class*="border-r"]):not([class*="border-b"]):not([class*="border-l"]):not([class*="border-x"]):not([class*="border-y"]),
+.border-warning:not([class*="border-t"]):not([class*="border-r"]):not([class*="border-b"]):not([class*="border-l"]):not([class*="border-x"]):not([class*="border-y"]),
+.border-warning-soft:not([class*="border-t"]):not([class*="border-r"]):not([class*="border-b"]):not([class*="border-l"]):not([class*="border-x"]):not([class*="border-y"]),
+.border-danger:not([class*="border-t"]):not([class*="border-r"]):not([class*="border-b"]):not([class*="border-l"]):not([class*="border-x"]):not([class*="border-y"]),
+.border-danger-soft:not([class*="border-t"]):not([class*="border-r"]):not([class*="border-b"]):not([class*="border-l"]):not([class*="border-x"]):not([class*="border-y"]),
+.border-info:not([class*="border-t"]):not([class*="border-r"]):not([class*="border-b"]):not([class*="border-l"]):not([class*="border-x"]):not([class*="border-y"]),
+.border-info-soft:not([class*="border-t"]):not([class*="border-r"]):not([class*="border-b"]):not([class*="border-l"]):not([class*="border-x"]):not([class*="border-y"]) {
+  border-width: var(--border-width) !important;
+  border-style: solid !important;
+}
+
+/* 方向指定の枠線色クラス（左アクセントバー、上下の区切り線）はその面のみ復元 */
+.border-l-warning,
+.border-l-danger,
+.border-l-success {
+  border-left-width: var(--border-width) !important;
+  border-left-style: solid !important;
+}
+
+.border-b-accent,
+.border-b-warning {
+  border-bottom-width: var(--border-width) !important;
+  border-bottom-style: solid !important;
+}
+
+.border-t-accent {
+  border-top-width: var(--border-width) !important;
+  border-top-style: solid !important;
+}
+
+.border-dashed {
+  border-style: dashed !important;
+}
+
+/* R2: 明示的な枠線色（theme.css の border-* ユーティリティを復元） */
+.border,
+.border-main {
+  border-color: var(--border-main) !important;
+}
+
+.border-strong {
+  border-color: var(--border-strong) !important;
+}
+
+.border-divider {
+  border-color: var(--border-divider) !important;
+}
+
+.border-muted {
+  border-color: var(--border-muted) !important;
+}
+
+.border-accent {
+  border-color: var(--accent-border) !important;
+}
+
+.border-accent-soft {
+  border-color: var(--accent-border-soft) !important;
+}
+
+.border-accent-strong {
+  border-color: var(--accent-strong) !important;
+}
+
+.border-accent-alt {
+  border-color: var(--accent-border-alt) !important;
+}
+
+.border-accent-alt-soft {
+  border-color: var(--accent-border-alt) !important;
+}
+
+.border-success,
+.border-success-soft {
+  border-color: var(--success-border) !important;
+}
+
+.border-success-strong {
+  border-color: var(--success-border-strong) !important;
+}
+
+.border-warning,
+.border-warning-soft {
+  border-color: var(--warning-border) !important;
+}
+
+.border-warning-strong {
+  border-color: var(--warning-border-strong) !important;
+}
+
+.border-danger,
+.border-danger-soft {
+  border-color: var(--danger-border) !important;
+}
+
+.border-danger-strong {
+  border-color: var(--danger-border-strong) !important;
+}
+
+.border-info,
+.border-info-soft {
+  border-color: var(--info-border) !important;
+}
+
+/* R3-派生（色復元ルール後に配置）: 記事カード群の枠色を共通色 (--border-main) に揃える。
+   トップ3記事カード (.card--framed) と 4セクション (.card / リスト直下項目) は同一の枠。
+   border-accent-soft / border-divider 等の指定色はカード枠では使わない（ホバー時の色は第10節）。 */
+.card,
+.card--framed,
+#dash-pinned-bulletins > div.rounded-lg,
+#dash-news-summary > div.rounded-lg,
+#dash-today-facilities > div.rounded-lg,
+#dash-today-schedules > div.rounded-lg {
+  border-color: var(--border-main) !important;
+}
+
+/* --------------------------------------------------------------------------
+   9. Cursor feedback: hovering a frame must be obvious
+   ダッシュボード 4セクションの記事カード（各リスト直下の項目）もトップ3記事カード
+   (.card--framed) と同一のホバーアニメーション（リング・浮き上がり・枠/影強調）を持つ。
+   -------------------------------------------------------------------------- */
+a,
+button,
+[role="button"],
+.nav-item,
+.theme-select-btn,
+.card--framed,
+.dropdown-panel,
+#dash-pinned-bulletins > div.rounded-lg,
+#dash-news-summary > div.rounded-lg,
+#dash-today-facilities > div.rounded-lg,
+#dash-today-schedules > div.rounded-lg,
+.chat-layout .chat-sidebar-channels button {
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-spring),
+              border-color var(--duration-fast) var(--ease-spring),
+              box-shadow var(--duration-fast) var(--ease-spring),
+              transform var(--duration-fast) var(--ease-spring),
+              color var(--duration-fast) var(--ease-spring);
+}
+
+a:hover,
+button:hover,
+[role="button"]:hover,
+.hover-emphasis:hover {
+  outline: var(--ring-width) solid var(--hover-ring);
+  outline-offset: 2px;
+}
+
+/* 面（セクション・背景領域）はホバーリングで反応しない。枠線を持つ交互式カードだけがリングを描く。
+   ダッシュボード 4セクションの記事カードは「記事」なので交互式カードとして扱う。 */
+.card--framed:hover,
+.theme-select-btn:hover,
+#dash-pinned-bulletins > div.rounded-lg:hover,
+#dash-news-summary > div.rounded-lg:hover,
+#dash-today-facilities > div.rounded-lg:hover,
+#dash-today-schedules > div.rounded-lg:hover,
+.chat-layout .chat-sidebar-channels button:hover {
+  outline: var(--ring-width) solid var(--hover-ring);
+  outline-offset: 2px;
+}
+
+/* Focus ring gets thicker and uses the accent color */
+:focus-visible {
+  outline: var(--ring-width) solid var(--border-focus);
+  outline-offset: 3px;
+}
+
+/* --------------------------------------------------------------------------
+   10. Frame & component emphasis (loaded last => wins over components.css)
+   -------------------------------------------------------------------------- */
+body,
+p,
+li,
+td,
+th {
+  font-weight: 500;
+}
+
+strong,
+b,
+.font-bold,
+.font-semibold {
+  font-weight: 800;
+}
+
+/* クリックできるカード (card--framed) と座席・テーマボタン、ダッシュボード 4セクションの
+   記事カードはホバーで枠・影が強調される。
+   面として扱うセクションカード (.card) はホバーで浮き上がり・リングを描かない。 */
+.card--framed:hover,
+.seat-card:hover,
+.theme-select-btn:hover,
+#dash-pinned-bulletins > div.rounded-lg:hover,
+#dash-news-summary > div.rounded-lg:hover,
+#dash-today-facilities > div.rounded-lg:hover,
+#dash-today-schedules > div.rounded-lg:hover {
+  border-color: var(--accent-primary) !important;
+  background-color: var(--bg-card-hover) !important;
+  box-shadow: var(--card-glow), 0 0 0 4px var(--accent-ring) !important;
+}
+
+.card--framed:hover,
+#dash-pinned-bulletins > div.rounded-lg:hover,
+#dash-news-summary > div.rounded-lg:hover,
+#dash-today-facilities > div.rounded-lg:hover,
+#dash-today-schedules > div.rounded-lg:hover {
+  transform: translateY(var(--hover-lift)) !important;
+}
+
+/* ダッシュボード上段の3カード（労い・年休等・出張・要対応タスク）は「面」＝カードそのものは
+   クリックできない。指カーソル・ホバーリング・浮き上がり・背景/影強調といったクリック誘導の
+   視覚効果を付けない（ユーザーを誤認させない）。2pxの実枠と角丸はセクションカードと同一のまま。
+   第9節（指カーソル）と第10節（ホバーのリング・浮き上がり・glow影）は !important で宣言されて
+   いるので、この上書きも !important で消す（特異度 0,3,0 だけでは勝たない = test:ui:frames で実測）。
+   カード内の role="button" タイル（年休等・出張）と「承認依頼一覧へ」ボタン、4セクションの
+   記事カードはクリック可能なので pointer + リング + 浮き上がりを出す（第9節がそのまま作用）。 */
+.card--framed.card--static {
+  cursor: default;
+}
+
+.card--framed.card--static:hover {
+  cursor: default;
+  outline: none;
+  transform: none !important;
+  border-color: var(--border-main) !important;
+  background-color: var(--bg-card) !important;
+  box-shadow: none !important;
+}
+
+/* ホバーリング (outline var(--ring-width) + outline-offset) と 3px のスライドが
+   サイドバーのスクロールコンテナの端で切れない余白を nav 内に確保する。
+   余白 = リング (3+2=5px) + スライド 3px ≥ padding。 */
+.app-sidebar nav {
+  padding: 0.5rem 0.6rem;
+}
+
+
+/* Sidebar rows: background, border, accent bar and a small slide */
+.nav-item:hover {
+  background-color: var(--bg-card-hover) !important;
+  border-color: var(--accent-border-soft) !important;
+  color: var(--text-main) !important;
+  transform: translateX(3px) !important;
+}
+
+.nav-item.active {
+  font-weight: 800;
+  box-shadow: 0 4px 14px var(--glow-accent) !important;
+}
+
+/* Buttons: lift + glow ring so the cursor target is unmistakable */
+.btn-primary:hover,
+.btn-secondary:hover,
+.btn-danger:hover {
+  transform: translateY(-2px) !important;
+  box-shadow: 0 6px 18px var(--glow-accent), 0 0 0 4px var(--accent-ring) !important;
+}
+
+.btn-secondary:hover {
+  border-color: var(--border-strong) !important;
+  box-shadow: 0 6px 16px var(--shadow-color), 0 0 0 4px var(--border-divider) !important;
+}
+
+.btn-danger:hover {
+  box-shadow: 0 6px 18px var(--glow-danger), 0 0 0 4px var(--danger-ring) !important;
+}
+
+/* ‹ › などのアイコンボタンは hover で動かさない（連打時に的がズレるため、色・枠・影だけ変化させる） */
+.icon-btn:hover {
+  background-color: var(--bg-surface-strong) !important;
+  border-color: var(--border-strong) !important;
+  color: var(--text-main) !important;
+  box-shadow: 0 4px 12px var(--shadow-color) !important;
+}
+
+/* Inputs: visible focus ring and a stronger resting border */
+.input-field {
+  border-color: var(--border-strong) !important;
+}
+
+.input-field:focus {
+  border-color: var(--border-focus) !important;
+  box-shadow: 0 0 0 4px var(--accent-ring) !important;
+}
+
+/* Modal: white card on a darkened scrim, thick frame */
+.modal-card,
+.modal-overlay .card {
+  background-color: var(--bg-card) !important;
+  border-color: var(--border-strong) !important;
+  box-shadow: 0 24px 48px -12px var(--shadow-color), 0 0 0 2px var(--border-strong) !important;
+}
+
+.modal-header,
+.modal-overlay .card > div:first-child {
+  background-color: var(--bg-surface-strong) !important;
+  border-bottom: var(--border-width-thick) solid var(--border-strong) !important;
+}
+
+/* App chrome: header & sidebar are clearly separated from the content area */
+.app-header {
+  border-bottom: var(--border-width-thick) solid var(--border-strong) !important;
+}
+
+.app-sidebar {
+  background-color: var(--bg-surface-strong) !important;
+  border-right: var(--border-width-thick) solid var(--border-strong) !important;
+}
+
+.chat-layout {
+  border: var(--border-width-thick) solid var(--border-strong) !important;
+}
+
+.chat-sidebar-channels {
+  border-right: var(--border-width-thick) solid var(--border-strong) !important;
+  background-color: var(--bg-surface-strong) !important;
+}
+
+/* Toasts get a thick accent edge so notifications are easy to spot */
+.toast {
+  border-left: var(--border-width-thick) solid var(--accent-primary) !important;
+  box-shadow: 0 12px 28px -8px var(--shadow-color) !important;
+}
+
+/* Dropdown panels need a strong frame to separate them from the page */
+.dropdown-panel,
+#user-dropdown-menu,
+#notification-dropdown-menu,
+#theme-modal-grid .theme-select-btn {
+  background-color: var(--bg-card) !important;
+  border: var(--border-width) solid var(--border-strong) !important;
+  box-shadow: 0 18px 36px -10px var(--shadow-color) !important;
+}
+
+#user-dropdown-menu,
+#notification-dropdown-menu {
+  background-color: var(--bg-elevated) !important;
+}
+
+#user-dropdown-menu button,
+#notification-dropdown-menu button,
+#notification-dropdown-menu a,
+#user-dropdown-menu a {
+  transition: background-color var(--duration-fast) var(--ease-spring),
+              color var(--duration-fast) var(--ease-spring),
+              transform var(--duration-fast) var(--ease-spring);
+}
+
+#user-dropdown-menu button:hover,
+#notification-dropdown-menu button:hover {
+  background-color: var(--bg-card-hover) !important;
+  transform: translateX(2px);
+}
+
+
+/* Theme picker cards get a clear selection frame */
+.theme-select-btn {
+  box-shadow: var(--card-glow);
+}
+
+.theme-select-btn.border-accent,
+.theme-select-btn.ring-accent {
+  border-color: var(--accent-primary) !important;
+  box-shadow: var(--card-glow), 0 0 0 4px var(--accent-ring) !important;
+}
+
+
+
+/* --------------------------------------------------------------------------
+   6. Contrast layer - LIGHT themes
+      Page background is darkened so white cards/frames clearly pop out.
+   -------------------------------------------------------------------------- */
+html[data-theme-mode="light"] {
+  --bg-main: color-mix(in srgb, var(--base-bg-main) 96%, #cbd5e1);
+  --bg-header: color-mix(in srgb, var(--base-bg-header) 70%, #c3ccd8);
+  --bg-sidebar: color-mix(in srgb, var(--base-bg-header) 70%, #c3ccd8);
+  --bg-card: #ffffff;
+  --bg-card-static: #ffffff;
+  --bg-surface: color-mix(in srgb, var(--base-bg-surface) 78%, #c7d0dc);
+  --bg-surface-strong: color-mix(in srgb, var(--base-bg-surface-strong) 62%, #a9b4c2);
+  --bg-surface-soft: color-mix(in srgb, var(--base-bg-surface-soft) 88%, #d5dde7);
+  --bg-input: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-inset: color-mix(in srgb, var(--base-bg-inset) 58%, #c2ccda);
+  --bg-overlay: color-mix(in srgb, var(--base-bg-overlay) 78%, #cbd5e1);
+  --border-main: color-mix(in srgb, var(--base-border-main) 55%, #7c899a);
+  --border-strong: #64748b;
+  --border-divider: color-mix(in srgb, var(--base-border-divider) 45%, #8794a5);
+  --border-muted: color-mix(in srgb, var(--base-border-muted) 55%, #8794a5);
+  --text-soft: color-mix(in srgb, var(--base-text-soft) 50%, #0b1424);
+  --text-muted: color-mix(in srgb, var(--base-text-muted) 52%, #0b1424);
+  --text-faint: color-mix(in srgb, var(--base-text-faint) 45%, #263241);
+  /* Colored status labels sit on white cards in light themes, so the ink gets a
+     small dark blend to clear 4.5:1 without losing the hue cue. */
+  --text-success: color-mix(in srgb, var(--success) 50%, #0b1424);
+  --text-success-strong: color-mix(in srgb, var(--success) 25%, #0b1424);
+  --text-warning: color-mix(in srgb, var(--warning) 40%, #0b1424);
+  --text-warning-strong: color-mix(in srgb, var(--warning) 24%, #0b1424);
+  --text-accent: color-mix(in srgb, var(--accent-primary) 44%, #0b1424);
+  --text-accent-strong: color-mix(in srgb, var(--accent-primary) 24%, #0b1424);
+  --text-danger: color-mix(in srgb, var(--danger) 45%, #0b1424);
+  --text-danger-strong: color-mix(in srgb, var(--danger) 24%, #0b1424);
+  --chrome-text: color-mix(in srgb, var(--base-text-main) 82%, #050c16);
+  --shadow-color: rgba(10, 18, 30, 0.16);
+  --bg-card-hover: color-mix(in srgb, var(--accent-primary) 14%, #ffffff);
+  --card-glow: 0 14px 28px -10px rgba(15, 23, 42, 0.22), 0 0 0 1.5px var(--border-strong);
+  --glass-bg: color-mix(in srgb, var(--base-glass-bg) 78%, #cbd5e1);
+  --hover-ring: color-mix(in srgb, var(--accent-primary) 60%, transparent);
+}
+
+/* --------------------------------------------------------------------------
+   7. Contrast layer - DARK themes
+      Page background is deepened, card/frames are lifted so the two layers
+      sit far apart in luminance.
+   -------------------------------------------------------------------------- */
+html[data-theme-mode="dark"] {
+  --bg-main: color-mix(in srgb, var(--base-bg-main) 68%, #000000);
+  --bg-header: color-mix(in srgb, var(--base-bg-header) 76%, #000000);
+  --bg-sidebar: color-mix(in srgb, var(--base-bg-sidebar) 76%, #000000);
+  --bg-card: color-mix(in srgb, var(--base-bg-surface) 96%, #ffffff);
+  --bg-card-static: var(--base-bg-surface);
+  --bg-surface: color-mix(in srgb, var(--base-bg-surface-strong) 88%, #ffffff);
+  --bg-surface-strong: color-mix(in srgb, var(--base-bg-surface) 92%, #ffffff);
+  --bg-surface-soft: color-mix(in srgb, var(--base-bg-surface) 58%, var(--base-bg-main));
+  --bg-input: color-mix(in srgb, var(--base-bg-surface) 55%, #000000);
+  --bg-elevated: color-mix(in srgb, var(--base-bg-surface) 95%, #ffffff);
+  --bg-inset: color-mix(in srgb, var(--base-bg-main) 78%, #000000);
+  --bg-overlay: color-mix(in srgb, var(--base-bg-overlay) 62%, #000000);
+  --border-main: color-mix(in srgb, var(--base-border-main) 60%, #ffffff);
+  --border-strong: color-mix(in srgb, var(--base-border-strong) 80%, #ffffff);
+  --border-divider: color-mix(in srgb, var(--base-border-divider) 55%, #ffffff);
+  --border-muted: color-mix(in srgb, var(--base-border-muted) 42%, #ffffff);
+  --text-soft: color-mix(in srgb, var(--base-text-soft) 80%, #ffffff);
+  --text-muted: color-mix(in srgb, var(--base-text-muted) 62%, #ffffff);
+  --text-faint: color-mix(in srgb, var(--base-text-faint) 50%, #ffffff);
+  /* Unread badges and status chips sit on soft tinted plates in dark themes, so
+     the ink leans bright and the plate stays close to the card luminance. */
+  --danger-strong: color-mix(in srgb, var(--danger) 42%, #ffffff);
+  --danger-soft: color-mix(in srgb, var(--danger) 10%, var(--bg-card));
+  --success-strong: color-mix(in srgb, var(--success) 42%, #ffffff);
+  --success-soft: color-mix(in srgb, var(--success) 10%, var(--bg-card));
+  --warning-strong: color-mix(in srgb, var(--warning) 42%, #ffffff);
+  --warning-soft: color-mix(in srgb, var(--warning) 10%, var(--bg-card));
+  --chrome-text: color-mix(in srgb, var(--base-text-main) 90%, #ffffff);
+  --shadow-color: rgba(0, 0, 0, 0.62);
+  --bg-card-hover: color-mix(in srgb, var(--accent-primary) 24%, var(--base-bg-surface));
+  --card-glow: 0 16px 32px -12px rgba(0, 0, 0, 0.9), 0 0 0 1.5px var(--border-strong);
+  --glass-bg: color-mix(in srgb, var(--base-glass-bg) 72%, #000000);
+  --hover-ring: color-mix(in srgb, var(--accent-primary) 70%, transparent);
+}
+
+
+/* --------------------------------------------------------------------------
+   8. Chrome text readability (light themes)
+   Header / sidebar / chat channel strip use the slate band, so the text placed
+   on them must be the dark "chrome" text tokens.
+   -------------------------------------------------------------------------- */
+html[data-theme-mode="light"] .app-header,
+html[data-theme-mode="light"] .app-header input::placeholder,
+html[data-theme-mode="light"] .app-sidebar,
+html[data-theme-mode="light"] .chat-sidebar-channels {
+  color: var(--chrome-text);
+}
+
+html[data-theme-mode="light"] .app-header .text-main,
+html[data-theme-mode="light"] .app-header .text-soft,
+html[data-theme-mode="light"] .app-header .text-muted,
+html[data-theme-mode="light"] .app-header .text-faint,
+html[data-theme-mode="light"] .app-sidebar .text-main,
+html[data-theme-mode="light"] .app-sidebar .text-soft,
+html[data-theme-mode="light"] .app-sidebar .text-muted,
+html[data-theme-mode="light"] .app-sidebar .text-faint,
+html[data-theme-mode="light"] .chat-sidebar-channels .text-soft,
+html[data-theme-mode="light"] .chat-sidebar-channels .text-muted,
+html[data-theme-mode="light"] .chat-sidebar-channels .text-main {
+  color: var(--chrome-text) !important;
+}
+
+/* Header / sidebar inner surfaces get lifted slightly so nested controls read clearly */
+html[data-theme-mode="light"] .app-header .bg-surface,
+html[data-theme-mode="light"] .app-sidebar .bg-surface,
+html[data-theme-mode="light"] .chat-sidebar-channels .bg-surface {
+  background-color: var(--bg-card) !important;
+}
+
+html[data-theme-mode="light"] .app-header .bg-surface,
+html[data-theme-mode="light"] .app-sidebar .bg-surface {
+  color: var(--text-main) !important;
+}
+
+/* Dropdown panels keep the card background + dark text (they are not on the chrome band) */
+html[data-theme-mode="light"] #user-dropdown-menu,
+html[data-theme-mode="light"] #notification-dropdown-menu {
+  background-color: var(--bg-elevated) !important;
+  color: var(--text-main) !important;
+}
+
+/* Decorative separators are removed from the chrome to cut visual noise */
+html[data-theme-mode="light"] .app-header .text-faint,
+html[data-theme-mode="light"] .app-header .border-l,
+.app-header .decorative-sep {
+  border-color: transparent !important;
+}
+
+/* --------------------------------------------------------------------------
+   9. Sidebar: labels & spacing tuned for the enlarged text
+   -------------------------------------------------------------------------- */
+.app-sidebar .nav-item {
+  padding: 0.6rem 0.75rem !important;
+  gap: 0.7rem;
+}
+
+.app-sidebar .nav-label {
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+/* Badge pills inside the sidebar stay compact (never wrap) */
+.app-sidebar .nav-badge {
+  font-size: 0.78rem !important;
+  padding: 0.12rem 0.42rem !important;
+  flex: 0 0 auto;
+}
+
+/* Modal footer primary buttons: consistent solid accent style across all modals */
+.modal-footer .btn-primary {
+  background-color: var(--accent-primary) !important;
+  color: var(--text-on-accent) !important;
+  border-color: var(--accent-hover) !important;
+}
+
+/* Modal body content keeps comfortable rhythm with the larger fonts */
+.modal-body {
+  line-height: 1.7;
+}
+
+
+
+/* --------------------------------------------------------------------------
+   12. Contrast guard for filled surfaces (accent / status colors)
+       The markup pairs bg-accent / bg-danger / bg-warning with text-main,
+       which leaves dark ink on saturated colors (ratio under 4.5).
+       Rules here are loaded last, so !important is used to pin the ink.
+   -------------------------------------------------------------------------- */
+
+/* Accent, success and info filled surfaces use the theme's inverse ink */
+.bg-accent,
+.bg-accent-alt,
+.bg-success,
+.bg-info,
+.btn-primary,
+.btn-success,
+.nav-item.active,
+.app-sidebar .nav-item.active .nav-label,
+.app-sidebar .nav-item.active i,
+.app-sidebar .nav-item.active svg,
+.modal-footer .btn-primary {
+  color: var(--text-on-accent) !important;
+  text-shadow: var(--on-accent-shadow) !important;
+}
+
+/* In light themes the fills are darkened to the "strong" tokens so the white ink
+   clears 4.5:1 (raw accent / danger / success colors are too light for white text) */
+html[data-theme-mode='light'] .bg-accent,
+html[data-theme-mode='light'] .btn-primary,
+html[data-theme-mode='light'] .nav-item.active,
+html[data-theme-mode='light'] .modal-footer .btn-primary {
+  background-color: var(--accent-strong) !important;
+  border-color: var(--accent-strong) !important;
+}
+
+html[data-theme-mode='light'] .bg-danger,
+html[data-theme-mode='light'] .btn-danger,
+html[data-theme-mode='light'] #notification-badge,
+html[data-theme-mode='light'] #connection-status-banner {
+  background-color: var(--danger-strong) !important;
+  border-color: var(--danger-strong) !important;
+}
+
+html[data-theme-mode='light'] .bg-success,
+html[data-theme-mode='light'] .btn-success {
+  background-color: var(--success-strong) !important;
+  border-color: var(--success-strong) !important;
+}
+
+/* Yellow filled surfaces: dark ink in every theme */
+.bg-warning,
+.btn-warning,
+#generate-invitation-btn {
+  color: var(--on-warning-ink) !important;
+  text-shadow: var(--on-status-shadow) !important;
+}
+
+/* Red filled surfaces (notification badge, connection banner): the theme's inverse ink
+   gives white ink in light themes and dark ink in dark themes (both above 4.5) */
+.bg-danger,
+.btn-danger,
+#notification-badge,
+#connection-status-banner {
+  color: var(--text-on-accent) !important;
+  text-shadow: var(--on-accent-shadow) !important;
+}
+
+/* Tiny badge numerals stay heavy so they survive the reduced size */
+#notification-badge,
+.nav-badge,
+.badge-count {
+  font-weight: 800 !important;
+}
+
+/* The header bell badge grows into a pill so two digit counts (10..99+) fit */
+#notification-badge {
+  width: auto;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.3rem;
+  line-height: 1.15rem;
+  justify-content: center;
+}
+
+/* --------------------------------------------------------------------------
+   13. Dark-theme contrast for outline warning buttons (exam rows add/delete)
+       .btn-warning has no fill in components.css; the section-12 rule pins the
+       dark --on-warning-ink in EVERY theme. On the dark content surfaces of the
+       two-tone dark themes (and the dark themes generally) that dark ink sits on
+       a dark card, so the "追加"/"削除" glyphs have almost no luminance gap.
+       In dark themes we switch the outline warning text to the bright
+       --text-warning-strong (warning + light text-tint), which clears 4.5:1 on
+       the dark card. Filled .bg-warning surfaces keep the dark ink via section 12.
+   -------------------------------------------------------------------------- */
+/* --------------------------------------------------------------------------
+   14. ピノックアップ教育ニュースの共有リンクカード（1列・1行表示）
+       一覧は1列（#dash-news-summary は .dash-news-list＝本日の連絡と同一の flex 列・gap 0.75rem、2列にしない）。
+       行は「タイトルリンク（**17.5px** 太字＝本日の連絡の掲示見出し（#dash-pinned-bulletins h4.text-xs）と同一寸法・
+       1行・長さは末尾 … で切る・ホバーで全文）＋右端の小さな日付」だけ。
+       共有者名・ドメインバッチは出さない。カード本体（#dash-news-summary > div.rounded-lg）が
+       1px リング＋3px 浮きを描くので、中のリンクは二重リングを出さない（UI十条5）。
+       寸法は px で実測する（npm run test:ui:news-share と test:ui:frames）。
+   -------------------------------------------------------------------------- */
+.news-link-card {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  min-width: 0 !important;
+}
+
+.news-link-card__title {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  font-size: 17.5px !important;
+  font-weight: 700 !important;
+  line-height: 1.35 !important;
+  color: var(--text-main) !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+.news-link-card__date {
+  flex: 0 0 auto !important;
+  font-size: 10px !important;
+  color: var(--text-muted) !important;
+}
+
+/* カード内のリンクは自分だけのリング・下線・影・下地を張らない（カードがホバーリングを描く） */
+.news-link-card__title,
+.news-link-card__title:hover,
+.news-link-card__title:focus-visible {
+  outline: none !important;
+  text-decoration: none !important;
+  box-shadow: none !important;
+  background-color: transparent !important;
+  color: var(--text-main) !important;
+}
+

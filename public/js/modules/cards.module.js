@@ -1,0 +1,493 @@
+/**
+ * ISSystem 職員室向け簡易承認カード Module
+ * 承認・確認・出欠・アンケートの4種のカードを職員室で扱う。
+ * 一覧（自分に関係するカードだけ）、作成、回答（意思表示＋一言コメント）、
+ * 未回答者一覧（起案者だけが見られる）、専用チャットスレッド（「チャットを開く」で初めて生成）。
+ * 回答は1回きり（サーバー側 UNIQUE(card_id,user_id) と期限経過後 409 で守られる）。
+ */
+
+import { apiGet, apiPost } from '../api.js';
+import { state } from '../state.js';
+import { escapeHTML, formatDate, refreshLucideIcons, showToast, openModal, closeModal, userAvatarHtml } from '../ui-helpers.js';
+import { socketClient } from '../socket.js';
+import { switchTab } from '../main.js';
+import { loadChannels, selectChannel } from './chat.module.js';
+
+/** カード種別の語（サーバーのホワイトリスト CARD_TYPES と同じ） */
+const TYPE_LABEL = { APPROVAL: '承認', ACKNOWLEDGE: '確認', ATTENDANCE: '出欠', SURVEY: 'アンケート' };
+const TYPE_ICON = { APPROVAL: 'check-square', ACKNOWLEDGE: 'eye', ATTENDANCE: 'users', SURVEY: 'clipboard-list' };
+/** 色分け（UI十条5）: 承認=黄、確認=青、出欠=緑、アンケート=緑 */
+const TYPE_BADGE = {
+  APPROVAL: 'bg-warning-soft text-warning-strong border border-warning-soft',
+  ACKNOWLEDGE: 'bg-info-soft text-info-strong border border-info-soft',
+  ATTENDANCE: 'bg-accent-soft text-accent border border-accent',
+  SURVEY: 'bg-success-soft text-success-strong border border-success-soft',
+};
+/** 意思表示ボタンの語（サーバーの CARD_CHOICES と同じ。SURVEY は choice を持たない） */
+const CHOICE_LABEL = { APPROVE: '承認', RETURN: '戻す', ACKNOWLEDGE: '了解', ATTEND: '参加', ABSENT: '欠席' };
+const CHOICE_CLASS = {
+  APPROVE: 'bg-success-soft text-success-strong hover-success-soft border border-success-soft',
+  RETURN: 'bg-danger-soft text-danger-strong hover-danger-soft border border-danger-soft',
+  ACKNOWLEDGE: 'bg-info-soft text-info-strong hover-info-soft border border-info-soft',
+  ATTEND: 'bg-success-soft text-success-strong hover-success-soft border border-success-soft',
+  ABSENT: 'bg-danger-soft text-danger-strong hover-danger-soft border border-danger-soft',
+};
+const ACCEPT_LABEL = { OPEN: '受付中', EXPIRED: '期限切れ', CLOSED: '受付終了' };
+
+/** 回答の表示ラベル（choice は APPROVE 等のボタン値、option_label はアンケート選択肢名） */
+function answerLabel(card, resp) {
+  if (!resp) return '';
+  if (resp.option_label) return resp.option_label;
+  if (resp.option_id) {
+    const opt = (card.options || []).find((o) => String(o.id) === String(resp.option_id));
+    if (opt) return opt.label;
+  }
+  return CHOICE_LABEL[resp.choice] || '回答';
+}
+
+let cardsCache = [];
+let currentFilter = 'ALL';
+let currentCardId = null;   // 詳細モーダルで開いているカード
+let selectedChoice = null;
+let selectedOptionId = null;
+let targetUsers = [];       // 作成モーダルの対象名簿
+let targetLoaded = false;
+let listenersBound = false;
+
+/** 自分が未回答のカード数 */
+function pendingCount() {
+  return cardsCache.filter((c) => c.can_respond).length;
+}
+
+/** フィルタ適用（すべて / 種別 / 自分が未回答 / 自分の起案） */
+function filteredCards() {
+  if (currentFilter === 'MY_PENDING') return cardsCache.filter((c) => c.can_respond);
+  if (currentFilter === 'MY_CREATED') return cardsCache.filter((c) => c.is_creator);
+  if (currentFilter === 'ALL') return cardsCache;
+  return cardsCache.filter((c) => c.card_type === currentFilter);
+}
+
+/** カード1行（種別バッヂ→タイトル14px太字→自分の状態→起案者→回答数→期限） */
+function cardRowHtml(c) {
+  const stateText = c.my_response ? answerLabel(c, c.my_response) : '未回答';
+  const stateClass = c.my_response ? 'text-success' : (c.can_respond ? 'text-warning' : 'text-muted');
+  const due = c.due_at ? formatDate(c.due_at, false) : '無期限';
+  return `
+    <div class="card card--framed" role="button" tabindex="0" data-card-id="${c.id}" title="${escapeHTML(c.title)}">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="badge ${TYPE_BADGE[c.card_type] || 'bg-surface text-soft border-main'} !py-0 flex items-center gap-1 shrink-0 text-[11px] leading-[15px]">
+          <i data-lucide="${TYPE_ICON[c.card_type] || 'square'}" class="w-3 h-3"></i> ${TYPE_LABEL[c.card_type] || 'カード'}
+        </span>
+        <span data-card-title class="flex-1 min-w-0 truncate text-[14px] font-bold text-main leading-[17px]">${escapeHTML(c.title)}</span>
+        <span class="shrink-0 text-[10px] font-bold leading-[13px] ${stateClass}">${stateText}</span>
+        <span class="shrink-0 text-[10px] text-muted font-mono leading-[13px]">${escapeHTML(c.creator_name || '')}</span>
+        <span class="shrink-0 text-[10px] font-mono leading-[13px] ${c.accept_state === 'OPEN' ? 'text-main' : 'text-muted'}">${c.response_count}/${c.target_count}</span>
+        <span class="shrink-0 text-[10px] text-muted font-mono leading-[13px]">${due}</span>
+      </div>
+    </div>`;
+}
+
+/** 一覧描画＋行クリックで詳細を開く */
+function renderCardList() {
+  const listEl = document.getElementById('cards-list');
+  const countEl = document.getElementById('cards-count');
+  if (!listEl) return;
+  if (countEl) countEl.textContent = `全${cardsCache.length}件 / 未回答${pendingCount()}件`;
+
+  const list = filteredCards();
+  if (list.length === 0) {
+    listEl.innerHTML = '<div class="text-center py-8 text-xs text-muted">カードはありません</div>';
+    refreshLucideIcons();
+    return;
+  }
+  listEl.innerHTML = list.map(cardRowHtml).join('');
+  listEl.querySelectorAll('[data-card-id]').forEach((row) => {
+    const open = () => openCardDetail(row.getAttribute('data-card-id'));
+    row.addEventListener('click', open);
+    row.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        open();
+      }
+    });
+  });
+  refreshLucideIcons();
+}
+
+/** カード一覧のロード（GET /api/approvals/cards） */
+export async function loadApprovalCards() {
+  try {
+    const res = await apiGet('/approvals/cards');
+    cardsCache = (res.cards || []).map((c) => ({
+      ...c,
+      response_count: Number(c.response_count) || 0,
+      target_count: Number(c.target_count) || 0,
+    }));
+    renderCardList();
+    // 詳細モーダルを開いたまま回答・期限が変わった時は中身を再取得して追従する
+    const modal = document.getElementById('card-detail-modal');
+    if (currentCardId && modal && !modal.classList.contains('hidden')) {
+      openCardDetail(currentCardId);
+    }
+  } catch (e) {
+    console.warn('[Cards] 一覧取得失敗:', e.message);
+    cardsCache = [];
+    renderCardList();
+    showToast('カード一覧を取得できませんでした', 'error');
+  }
+}
+
+/** 回答一覧（自分の行は accent 枠で強調） */
+function responsesHtml(card) {
+  const me = String(state.currentUser?.id || '');
+  if (!card.responses || card.responses.length === 0) {
+    return '<div class="text-xs text-muted">回答はまだありません</div>';
+  }
+  return card.responses.map((r) => {
+    const answerLabelText = answerLabel(card, r);
+    const answerClass = r.choice === 'RETURN' || r.choice === 'ABSENT'
+      ? 'bg-danger-soft text-danger-strong border border-danger-soft'
+      : 'bg-success-soft text-success-strong border border-success-soft';
+    const mine = String(r.user_id) === me ? 'border-accent' : 'border-divider';
+    return `
+      <div class="flex items-center gap-2 px-2 py-1.5 rounded bg-surface-strong border ${mine}">
+        ${userAvatarHtml({ name: r.user_name || '教員', avatarUrl: r.user_avatar, size: 'xs' })}
+        <span class="text-xs font-bold text-main shrink-0">${escapeHTML(r.user_name || '')}</span>
+        <span class="badge ${answerClass} shrink-0">${escapeHTML(answerLabelText)}</span>
+        ${r.comment ? `<span class="text-xs text-soft min-w-0 truncate">「${escapeHTML(r.comment)}」</span>` : ''}
+        <span class="ml-auto text-[10px] text-muted font-mono shrink-0">${formatDate(r.responded_at)}</span>
+      </div>`;
+  }).join('');
+}
+
+/** 未回答者一覧（起案者だけが取得・表示できる。GET /api/approvals/cards/:id/unanswered） */
+async function loadUnanswered(cardId) {
+  try {
+    const res = await apiGet(`/approvals/cards/${cardId}/unanswered`);
+    const listEl = document.getElementById('card-unanswered-list');
+    const numEl = document.getElementById('card-unanswered-count');
+    if (numEl) numEl.textContent = String(res.count ?? (res.unanswered || []).length);
+    if (listEl) {
+      listEl.innerHTML = (res.unanswered || []).map((u) => (
+        `<span class="badge bg-danger-soft text-danger-strong border border-danger-soft text-[10px]">${escapeHTML(u.name || u.staff_code || '')}</span>`
+      )).join('') || '<span class="text-[10px] text-success font-bold">全員回答済み</span>';
+    }
+    refreshLucideIcons();
+  } catch (e) {
+    console.warn('[Cards] 未回答者一覧取得失敗:', e.message);
+  }
+}
+
+/** 詳細モーダルを開く（GET /api/approvals/cards/:id） */
+export async function openCardDetail(cardId) {
+  let card;
+  try {
+    const res = await apiGet(`/approvals/cards/${cardId}`);
+    card = res.card;
+  } catch (e) {
+    showToast(e.message || 'カード詳細を取得できませんでした', 'error');
+    return;
+  }
+  currentCardId = card.id;
+  currentCard = card;
+  selectedChoice = null;
+  selectedOptionId = null;
+
+  const titleEl = document.getElementById('card-detail-title');
+  if (titleEl) {
+    titleEl.innerHTML = `<i data-lucide="${TYPE_ICON[card.card_type] || 'square'}" class="w-5 h-5 text-warning"></i> ${TYPE_LABEL[card.card_type] || 'カード'} ${escapeHTML(card.title)}`;
+  }
+
+  const metaEl = document.getElementById('card-detail-meta');
+  if (metaEl) {
+    const acceptedClass = card.accept_state === 'OPEN'
+      ? 'bg-success-soft text-success-strong border border-success-soft'
+      : 'bg-surface text-muted border-main';
+    const myBadge = card.my_response
+      ? `<span class="badge bg-accent-soft text-accent border border-accent">回答済み: ${escapeHTML(answerLabel(card, card.my_response))}${card.my_response.comment ? `「${escapeHTML(card.my_response.comment)}」` : ''}</span>`
+      : '';
+    metaEl.innerHTML = `
+      ${userAvatarHtml({ name: card.creator_name || '教員', avatarUrl: card.creator_avatar, size: 'xs' })}
+      <span>起案者: <strong class="text-main">${escapeHTML(card.creator_name || '')}</strong></span>
+      <span>対象 ${card.target_count}名</span>
+      <span>回答 ${card.response_count}/${card.target_count}</span>
+      <span class="badge ${acceptedClass}">${ACCEPT_LABEL[card.accept_state] || '受付中'}</span>
+      <span class="font-mono">期限: ${card.due_at ? formatDate(card.due_at) : '無期限'}</span>
+      ${myBadge}
+    `;
+  }
+
+  const bodyEl = document.getElementById('card-detail-body');
+  if (bodyEl) bodyEl.textContent = card.body || '';
+
+  // 回答エリア（意思表示ボタン＋一言コメント）。回答済み・期限経過後・対象外では送れない
+  const form = document.getElementById('card-respond-form');
+  const choiceArea = document.getElementById('card-choice-area');
+  if (form && choiceArea) {
+    choiceArea.innerHTML = '';
+    const sendable = Boolean(card.can_respond);
+    form.classList.toggle('hidden', !sendable);
+    if (sendable) {
+      const buttons = [];
+      for (const ch of (card.allowed_choices || [])) {
+        buttons.push(`<button type="button" data-choice="${ch}" class="card-choice-btn px-3 py-1.5 rounded-lg text-xs font-bold border transition-all ${CHOICE_CLASS[ch] || 'bg-surface text-soft border-main'}">${CHOICE_LABEL[ch] || ch}</button>`);
+      }
+      for (const opt of (card.options || [])) {
+        buttons.push(`<button type="button" data-option-id="${opt.id}" class="card-choice-btn px-3 py-1.5 rounded-lg text-xs font-bold border transition-all bg-surface text-soft border-main">${escapeHTML(opt.label)}</button>`);
+      }
+      choiceArea.innerHTML = buttons.join('');
+      choiceArea.querySelectorAll('[data-choice],[data-option-id]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (btn.getAttribute('data-choice')) selectedChoice = btn.getAttribute('data-choice');
+          else selectedOptionId = btn.getAttribute('data-option-id');
+          choiceArea.querySelectorAll('.card-choice-btn').forEach((b) => {
+            b.classList.remove('active', 'border-accent', 'bg-accent-soft', 'text-accent');
+          });
+          btn.classList.add('active', 'border-accent', 'bg-accent-soft', 'text-accent');
+          updateRespondEnabled(card);
+        });
+      });
+      updateRespondEnabled(card);
+    }
+  }
+
+  const responsesEl = document.getElementById('card-responses');
+  if (responsesEl) responsesEl.innerHTML = responsesHtml(card);
+
+  // 未回答者一覧は起案者だけが見られる
+  const unansEl = document.getElementById('card-unanswered');
+  if (unansEl) {
+    if (card.is_creator) {
+      unansEl.classList.remove('hidden');
+      unansEl.innerHTML = `
+        <div class="flex items-center gap-2 text-xs text-muted">
+          <i data-lucide="user-x" class="w-4 h-4 text-danger"></i> 未回答 <strong id="card-unanswered-count" class="text-main">${card.unanswered_count}名</strong>
+        </div>
+        <div id="card-unanswered-list" class="flex flex-wrap gap-1.5 mt-2"></div>`;
+      loadUnanswered(card.id);
+    } else {
+      unansEl.classList.add('hidden');
+      unansEl.innerHTML = '';
+    }
+  }
+
+  openModal('card-detail-modal');
+  refreshLucideIcons();
+}
+
+/** 選択状態に応じて「送る」を有効化する（意思表示なしの送信はサーバーでも 400） */
+function updateRespondEnabled(card = currentCard) {
+  const btn = document.getElementById('card-respond-btn');
+  if (!btn) return;
+  const needChoice = (card.allowed_choices || []).length > 0;
+  const needOption = card.card_type === 'SURVEY' && (card.options || []).length > 0;
+  const comment = document.getElementById('card-comment')?.value.trim() || '';
+  const ok = (needChoice && selectedChoice) || (needOption && selectedOptionId) || (!needChoice && !needOption && comment);
+  btn.disabled = !ok;
+}
+
+
+/** 詳細モーダルのカード本体（「送る」の有効判定とコメント入力追従用） */
+let currentCard = null;
+
+/** 作成モーダルを開く（送信対象の名簿は初回だけ GET /api/users で読む） */
+async function openCreateModal() {
+  openModal('card-create-modal');
+  if (!targetLoaded) {
+    try {
+      const res = await apiGet('/users');
+      const me = String(state.currentUser?.id || '');
+      targetUsers = (res.users || []).filter((u) => String(u.id) !== me);
+      targetLoaded = true;
+      renderTargetList();
+    } catch (e) {
+      showToast('名簿を取得できませんでした', 'error');
+    }
+  }
+  syncTargetEnabled();
+  refreshLucideIcons();
+}
+
+/** 送信対象のチェックボックス一覧（「全員に送る」時は全チェックして押下を止める） */
+function renderTargetList() {
+  const box = document.getElementById('card-target-list');
+  if (!box) return;
+  box.innerHTML = targetUsers.map((u) => `
+    <label class="flex items-center gap-1.5 text-[11px] text-soft" for="card-target-${u.id}">
+      <input type="checkbox" id="card-target-${u.id}" value="${u.id}" autocomplete="off" aria-label="${escapeHTML(u.name)}に送る" class="w-3.5 h-3.5 accent-accent border border-main rounded">
+      <span class="truncate">${escapeHTML(u.name)}</span>
+    </label>`).join('');
+  box.querySelectorAll('input[type=checkbox]').forEach((cb) => {
+    cb.addEventListener('change', syncTargetEnabled);
+  });
+  refreshLucideIcons();
+}
+
+function syncTargetEnabled() {
+  const all = Boolean(document.getElementById('card-target-all')?.checked);
+  const box = document.getElementById('card-target-list');
+  if (!box) return;
+  box.querySelectorAll('input[type=checkbox]').forEach((cb) => {
+    cb.disabled = all;
+    cb.checked = all;
+  });
+}
+
+/** 作成フォーム送信（POST /api/approvals/cards）。この時点ではチャットグループを作らない */
+async function submitCreate(e) {
+  e.preventDefault();
+  const type = document.getElementById('card-type').value;
+  const title = document.getElementById('card-title').value.trim();
+  const body = document.getElementById('card-body').value.trim();
+  const targetAll = document.getElementById('card-target-all').checked;
+  const dueRaw = document.getElementById('card-due-at').value;
+  const options = document.getElementById('card-options').value.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 20);
+  const targetUserIds = targetAll
+    ? []
+    : Array.from(document.getElementById('card-target-list').querySelectorAll('input[type=checkbox]:checked')).map((cb) => cb.value);
+
+  if (!title) { showToast('タイトルを書いてください', 'warning'); return; }
+  if (!targetAll && targetUserIds.length === 0) { showToast('送信対象を選んでください', 'warning'); return; }
+
+  try {
+    const res = await apiPost('/approvals/cards', {
+      card_type: type,
+      title,
+      body,
+      target_all: targetAll,
+      due_at: dueRaw || null,
+      targetUserIds,
+      options: type === 'SURVEY' ? options : [],
+    });
+    closeModal('card-create-modal');
+    showToast(`カードを作成しました: ${res.card.title}`, 'success');
+    document.getElementById('card-title').value = '';
+    document.getElementById('card-body').value = '';
+    document.getElementById('card-options').value = '';
+    document.getElementById('card-due-at').value = '';
+    await loadApprovalCards();
+  } catch (err) {
+    showToast(err.message || 'カードを作成できませんでした', 'error');
+  }
+}
+
+/** 回答を送る（POST /api/approvals/cards/:id/respond）。1回きり＝二回答はサーバー 409 */
+async function submitResponse(e) {
+  e.preventDefault();
+  if (!currentCardId) return;
+  const comment = document.getElementById('card-comment').value.trim();
+  try {
+    const res = await apiPost(`/approvals/cards/${currentCardId}/respond`, {
+      choice: selectedChoice,
+      optionId: selectedOptionId,
+      comment,
+    });
+    document.getElementById('card-comment').value = '';
+    const answerLabel = CHOICE_LABEL[res.response.choice] || res.response.option_label || '回答';
+    showToast(`回答しました: ${answerLabel}`, 'success');
+    await loadApprovalCards();
+    await openCardDetail(currentCardId);
+  } catch (err) {
+    showToast(err.message || '回答を送信できませんでした', 'error');
+  }
+}
+
+/** 専用チャットスレッドの惰性作成（POST /api/approvals/cards/:id/chat）→ チャットタブでその部屋を開く */
+async function openCardChat() {
+  if (!currentCardId) return;
+  try {
+    const res = await apiPost(`/approvals/cards/${currentCardId}/chat`, {});
+    const channelId = res.channel?.id || res.card?.chat_channel_id;
+    closeModal('card-detail-modal');
+    switchTab('chat');
+    await loadChannels();
+    if (channelId) selectChannel(channelId);
+    showToast(res.reused ? 'カードのチャットを開きました' : `チャットを作りました: ${res.channel?.name || ''}`, 'success');
+  } catch (err) {
+    showToast(err.message || 'チャットを開けませんでした', 'error');
+  }
+}
+
+/** Socket 受信（card:created / card:responded / card:chat_opened）で一覧・トースト・チャット部屋を追従する */
+function bindCardSocket() {
+  const registered = new Map();
+  const register = (event, handler) => {
+    const prev = registered.get(event);
+    if (prev) socketClient.off(event, prev);
+    registered.set(event, handler);
+    socketClient.on(event, handler);
+  };
+
+  register('card:created', (data) => {
+    const card = data?.card || {};
+    const mine = String(card.creator_id) === String(state.currentUser?.id) || card.target_all === true;
+    if (mine) showToast(`新しいカード: ${card.title || ''}`, 'info', () => switchTab('approval'));
+    loadApprovalCards();
+  });
+
+  register('card:responded', (data) => {
+    if (String(data?.card_id) === String(currentCardId)) openCardDetail(currentCardId);
+    loadApprovalCards();
+  });
+
+  register('card:chat_opened', () => {
+    loadChannels();
+  });
+}
+
+/** 簡易承認カード UI の初期化（簡易承認タブ）。タブ切替は main.js の TAB_CONTENT_IDS['approval'] */
+export function initApprovalCardsModule() {
+  const section = document.getElementById('cards-section');
+  if (!section) return;
+
+  document.getElementById('card-create-btn')?.addEventListener('click', openCreateModal);
+  document.getElementById('card-create-form')?.addEventListener('submit', submitCreate);
+  document.getElementById('card-respond-form')?.addEventListener('submit', submitResponse);
+  document.getElementById('card-open-chat-btn')?.addEventListener('click', openCardChat);
+
+  // 「全員に送る」で個別チェックを全チェック＋押下不可、種別 SURVEY で注釈欄を出す
+  document.getElementById('card-target-all')?.addEventListener('change', syncTargetEnabled);
+  document.getElementById('card-type')?.addEventListener('change', (e) => {
+    const isSurvey = e.target.value === 'SURVEY';
+    document.getElementById('card-options')?.classList.toggle('hidden', !isSurvey);
+    document.getElementById('card-options-label')?.classList.toggle('hidden', !isSurvey);
+  });
+
+  const commentEl = document.getElementById('card-comment');
+  commentEl?.addEventListener('input', () => {
+    const form = document.getElementById('card-respond-form');
+    if (form && !form.classList.contains('hidden')) updateRespondEnabled();
+  });
+
+  document.querySelectorAll('.card-filter-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.card-filter-btn').forEach((b) => {
+        b.classList.remove('active', 'bg-surface', 'text-main', 'border-main');
+        b.classList.add('bg-surface-strong', 'text-muted', 'border-divider');
+      });
+      btn.classList.add('active', 'bg-surface', 'text-main', 'border-main');
+      btn.classList.remove('bg-surface-strong', 'text-muted', 'border-divider');
+      currentFilter = btn.getAttribute('data-card-filter') || 'ALL';
+      renderCardList();
+    });
+  });
+
+  if (!listenersBound) {
+    listenersBound = true;
+    bindCardSocket();
+  }
+
+  if (state.currentUser && state.authToken) loadApprovalCards();
+}
+
+/** UI 検証フック（テストが一覧・フィルタ・モーダルの状態を実測する） */
+window.__cardsSnap = () => ({
+  count: cardsCache.length,
+  filter: currentFilter,
+  pending: pendingCount(),
+  rows: Array.from(document.querySelectorAll('#cards-list [data-card-id]')).map((r) => r.getAttribute('data-card-id')),
+  openCardId: currentCardId,
+  detailOpen: !document.getElementById('card-detail-modal')?.classList.contains('hidden'),
+});
+
+
