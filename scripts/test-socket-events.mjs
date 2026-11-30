@@ -47,6 +47,7 @@ const discoverUsers = async () => {
   const out = await db.query(
     `SELECT u.staff_code, u.id FROM users u
      WHERE u.role <> 'ADMIN'
+       AND COALESCE(u.is_active, true) = true
        AND NOT EXISTS (SELECT 1 FROM chat_channel_members cm WHERE cm.channel_id = $1 AND cm.user_id = u.id)
      ORDER BY u.staff_code`,
     [CHANNEL]

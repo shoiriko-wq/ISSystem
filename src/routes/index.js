@@ -32,7 +32,6 @@ import {
   deleteScheduleCategory
 } from '../controllers/schedule.controller.js';
 
-import approvalController from '../controllers/approval.controller.js';
 import seatingController from '../controllers/seating.controller.js';
 import examController from '../controllers/exam.controller.js';
 import newsController from '../controllers/news.controller.js';
@@ -244,7 +243,7 @@ router.delete('/schedules/:id', authenticateToken, safe(deleteSchedule));
 // ==========================================
 // 5b. 職員室向け簡易承認カード API (/api/approvals/cards)
 // ==========================================
-// ★ 具体的パス /approvals/cards は /approvals/:id より先に登録する（:id に cards が食われるのを防ぐ）
+// ★ 旧決裁申請 API（/api/approvals 単独ルート）は簡易承認カードへ吸収されて撤廃（UI・API・モデル・テスト・seed・schema すべて）。/api/approvals/cards だけが残る
 // ★ 専用チャットスレッドは POST で惰性作成する（カード作成時にグループを作らない＝§16）
 router.get('/approvals/cards', authenticateToken, safe(simpleCardController?.listCards));
 router.post('/approvals/cards', authenticateToken, safe(simpleCardController?.createCard));
@@ -253,20 +252,13 @@ router.get('/approvals/cards/:id/chat', authenticateToken, safe(simpleCardContro
 router.post('/approvals/cards/:id/chat', authenticateToken, safe(simpleCardController?.openCardChat));
 router.get('/approvals/cards/:id/unanswered', authenticateToken, safe(simpleCardController?.getUnanswered));
 router.post('/approvals/cards/:id/respond', authenticateToken, safe(simpleCardController?.respondCard));
+// ★ 処理済み（一覧からの個人dismissal）は具体的パス `/dismiss` を `/approvals/cards/:id` より先に登録する
+router.post('/approvals/cards/:id/dismiss', authenticateToken, safe(simpleCardController?.dismissCard));
+router.delete('/approvals/cards/:id/dismiss', authenticateToken, safe(simpleCardController?.undismissCard));
 router.get('/approvals/cards/:id', authenticateToken, safe(simpleCardController?.getCardDetail));
 
 // ==========================================
-// 6. 簡易決裁・承認申請 API (/api/approvals)
-// ==========================================
-router.get('/approvals', authenticateToken, safe(approvalController?.getApprovals));
-router.get('/approvals/:id', authenticateToken, safe(approvalController?.getApprovalDetail));
-router.post('/approvals', authenticateToken, safe(approvalController?.createApproval));
-router.put('/approvals/:id/process', authenticateToken, safe(approvalController?.processApproval));
-router.put('/approvals/:id/status', authenticateToken, safe(approvalController?.processApproval));
-router.post('/approvals/:id/remind', authenticateToken, safe(approvalController?.remindApprover));
-
-// ==========================================
-// 7. 座席表 & 生徒検索 API (/api/seating)
+// 6. 座席表 & 生徒検索 API (/api/seating)
 // ==========================================
 // 座席表マトリクス（rows/cols と席割当て、編集可能モードのみ保存）
 router.get('/seating/matrix', authenticateToken, safe(seatingController?.getMatrix));
@@ -298,7 +290,7 @@ router.post('/seating/layouts/:id/lock', authenticateToken, safe(seatingControll
 router.delete('/seating/layouts/:id/lock', authenticateToken, safe(seatingController?.releaseEditingLock));
 
 // ==========================================
-// 8. 定期考査 API (/api/exam)
+// 7. 定期考査 API (/api/exam)
 // ==========================================
 router.get('/exam', authenticateToken, safe(examController?.getActiveExam));
 router.get('/exam/masters', authenticateToken, safe(examController?.listMasters));
@@ -412,7 +404,7 @@ router.post('/exam/:id/proctor-assign/end', authenticateToken, safe(examControll
 
 
 // ==========================================
-// 9. 教育ニュース・天気・ヘルスチェック API (/api/news)
+// 8. 教育ニュース・天気・ヘルスチェック API (/api/news)
 // ==========================================
 router.get('/news', authenticateToken, safe(newsController?.getEducationNews));
 router.get('/news/weather', authenticateToken, safe(newsController?.getWeatherForecast));
@@ -426,7 +418,7 @@ router.get('/news/links', authenticateToken, safe(newsController?.getSharedLinks
 router.post('/news/links', authenticateToken, safe(newsController?.addSharedLink));
 
 // ==========================================
-// 10. 年休等・出張 欠席登録 API (/api/absences)
+// 9. 年休等・出張 欠席登録 API (/api/absences)
 // 教務・管理職は全教員分を登録可、一般教員は本人分のみ登録可 (権限判定は Service 側)
 // ==========================================
 router.get('/absences', authenticateToken, safe(absenceController?.getSummary));
@@ -435,7 +427,7 @@ router.post('/absences', authenticateToken, safe(absenceController?.recordAbsenc
 router.delete('/absences/:id', authenticateToken, safe(absenceController?.deleteAbsence));
 
 // ==========================================
-// 11. システム監査ログ API (/api/audit)
+// 10. システム監査ログ API (/api/audit)
 // ==========================================
 router.get('/audit/logs', authenticateToken, requireKyomuRole, async (req, res, next) => {
   try {

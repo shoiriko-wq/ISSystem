@@ -56,6 +56,18 @@ function findChrome() {
 const CHROME = findChrome();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// トーストは fixed bottom-4 right-4 z-40 で pointer-events auto（クリックで消える）ため、
+// 右カラム下部の「記事を共有」ボタンと教育ニュースカードの座標を覆うと実クリック・ホバーがトーストに当たり
+// 初回クリックが吸収される（テストの妨害要因を取り除く＝トーストノードを消してから実測する）。
+// トーストコンテナ（z-40・pointer-events:auto）は news カードと共有ボタンを覆って実マウスのクリック／ホバーを吸う。
+// 既存トーストを消すだけでなく、コンテナを pointer-events:none にして以後のトーストがクリック／ホバーを吸うのを防ぐ（トーストの可視性はそのまま）。
+const clearToasts = () =>
+  page.evaluate(() => {
+    const c = document.querySelector('#toast-container');
+    if (c) c.style.pointerEvents = 'none';
+    document.querySelectorAll('#toast-container .toast').forEach((t) => t.remove());
+  });
+
 // 実行ごとに一意なURL（同一URLの共有は server が 409 で拒否するためクエリで一意化し、最後に掃除する）
 const RUN_TAG = Date.now();
 const TYPED_URL = `mext.go.jp/b_menu/happou/20261107.html?uictl=${RUN_TAG}`;
@@ -109,6 +121,7 @@ page.on('request', (req) => {
 async function openShare() {
   await page.evaluate(() => document.querySelector('.app-sidebar .nav-item[data-tab="dashboard"]').click());
   await sleep(400);
+  await clearToasts();
   await page.click('#dash-btn-news-share');
   await sleep(500);
 }
@@ -139,6 +152,7 @@ check('「記事を共有」ボタンが同じ位置に存在する', btnInfo.sh
 check('モーダル規約（X・フッター閉じる）が揃っている', btnInfo.modalExists && btnInfo.hasCloseX && btnInfo.footerCloseCount >= 1, btnInfo);
 
 // ---- 3,4. クリックでモーダルが開き、入力欄は記事URLだけ ----
+await clearToasts();
 await page.click('#dash-btn-news-share');
 await sleep(600);
 const opened = await page.evaluate(() => ({
@@ -311,6 +325,7 @@ check('一覧は1列（flex column・本日の連絡と同一の gap・カード
   { listShape, linkFont: cardShape?.linkFont, weight: cardShape?.linkWeight });
 
 // カード本体だけホバーリングを描く（中のリンクは二重リングを出さない＝UI十条5）
+await clearToasts();
 const newsCardEl = await page.$('#dash-news-summary > div.news-link-card');
 await newsCardEl.hover();
 await sleep(400);

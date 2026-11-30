@@ -306,6 +306,7 @@ await clearToasts(page);
 const paneOverlay = await page.evaluate(() => {
   const btn = document.querySelector('#bulletin-detail-pane [data-attachment-download]');
   if (!btn) return { found: false };
+  btn.scrollIntoView({ block: 'center', behavior: 'instant' });   // base.css の scroll-behavior:smooth を打ち消して即スクロール（アニメーション中に測ると中心点が viewport 外で elementFromPoint が null になる）
   const r = btn.getBoundingClientRect();
   const cx = r.left + r.width / 2;
   const cy = r.top + r.height / 2;
@@ -367,6 +368,7 @@ await clearToasts(page);
 const detailOverlay = await page.evaluate(() => {
   const btn = document.querySelector('#bulletin-detail-pane [data-bulletin-detail]');
   if (!btn) return { found: false };
+  btn.scrollIntoView({ block: 'center' });   // 右ペインが画面外だと中心点が viewport 外になる（実クリックは画面内で測る）
   const r = btn.getBoundingClientRect();
   const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
   return { found: true, topIsBtn: top === btn || btn.contains(top), topTag: top ? top.tagName : null };

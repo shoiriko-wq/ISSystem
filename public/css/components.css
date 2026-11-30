@@ -93,6 +93,9 @@
 
 /* 白地 (inset / surface) での警告・成功テキストは対比不足になりやすいため濃色化 */
 #dash-pending-approvals,
+#dash-drafted-open,
+#dash-drafted-done,
+#dash-btn-approval-count,
 .btn-show-unreaders,
 #chat-socket-status,
 .bg-surface-soft .text-warning,
@@ -1141,6 +1144,39 @@
 .dash-facility-count {
   font-size: 0.875rem;
   font-weight: 600;
+  color: var(--text-muted);
+}
+
+/* ===== ダッシュボード「未読メール」サマリー（本日の連絡の下） =====
+   行はクリック不可の面（指カーソルなし・リンク・ボタンなし）。枠線は項目の明示 border（UI十条 R2）。
+   件数は全アカウント受信箱の未読合計。未読メールを開くのは見出し行右端の「未読メール」ボタン。
+   ピックアップ教育ニュースは右カラム（本日の校内行事の下）に置く。 */
+.dash-mail-item {
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.5rem;
+  background-color: var(--bg-surface-strong);
+  border: var(--border-width) solid var(--border-divider);
+  height: 74px;
+  overflow: hidden;
+}
+
+/* 行の高さは固定（74px）。件名は1行にクリップし、内容が伸びても行の高さは変わらない */
+.dash-mail-item .dash-mail-subject {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: clip;
+  -webkit-line-clamp: 1;
+}
+
+.dash-mail-item .dash-mail-meta {
+  overflow: hidden;
+}
+
+.dash-mail-empty {
+  padding: 0.35rem 0.2rem;
+  text-align: center;
+  font-size: 0.875rem;
   color: var(--text-muted);
 }
 

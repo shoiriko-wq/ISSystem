@@ -175,43 +175,43 @@
    ========================================================================== */
 /* 掲示板左列は選択枠のFLIP移動だけを使う（列表 entrance のスライド・フラッシュなし） */
 :is(.tab-view.active, .dashboard-grid, .grid-2col, .grid-3col, .seating-grid-container,
-    #approval-list-container, #news-list-container,
+    #news-list-container,
     #sched-list-container, #chat-messages-container, #chat-members-container, tbody) > * {
   animation: cardEnter 0.42s var(--ease-spring) both;
   animation-delay: calc(var(--stagger-index, 0) * 45ms);
 }
 
 :is(.tab-view.active, .dashboard-grid, .grid-2col, .grid-3col, .seating-grid-container,
-    #bulletin-list-container, #approval-list-container, #news-list-container,
+    #bulletin-list-container, #news-list-container,
     #sched-list-container, #chat-messages-container, #chat-members-container, tbody) > :nth-child(1)  { --stagger-index: 0; }
 :is(.tab-view.active, .dashboard-grid, .grid-2col, .grid-3col, .seating-grid-container,
-    #bulletin-list-container, #approval-list-container, #news-list-container,
+    #bulletin-list-container, #news-list-container,
     #sched-list-container, #chat-messages-container, #chat-members-container, tbody) > :nth-child(2)  { --stagger-index: 1; }
 :is(.tab-view.active, .dashboard-grid, .grid-2col, .grid-3col, .seating-grid-container,
-    #bulletin-list-container, #approval-list-container, #news-list-container,
+    #bulletin-list-container, #news-list-container,
     #sched-list-container, #chat-messages-container, #chat-members-container, tbody) > :nth-child(3)  { --stagger-index: 2; }
 :is(.tab-view.active, .dashboard-grid, .grid-2col, .grid-3col, .seating-grid-container,
-    #bulletin-list-container, #approval-list-container, #news-list-container,
+    #bulletin-list-container, #news-list-container,
     #sched-list-container, #chat-messages-container, #chat-members-container, tbody) > :nth-child(4)  { --stagger-index: 3; }
 :is(.tab-view.active, .dashboard-grid, .grid-2col, .grid-3col, .seating-grid-container,
-    #bulletin-list-container, #approval-list-container, #news-list-container,
+    #bulletin-list-container, #news-list-container,
     #sched-list-container, #chat-messages-container, #chat-members-container, tbody) > :nth-child(5)  { --stagger-index: 4; }
 :is(.tab-view.active, .dashboard-grid, .grid-2col, .grid-3col, .seating-grid-container,
-    #bulletin-list-container, #approval-list-container, #news-list-container,
+    #bulletin-list-container, #news-list-container,
     #sched-list-container, #chat-messages-container, #chat-members-container, tbody) > :nth-child(6)  { --stagger-index: 5; }
 :is(.tab-view.active, .dashboard-grid, .grid-2col, .grid-3col, .seating-grid-container,
-    #bulletin-list-container, #approval-list-container, #news-list-container,
+    #bulletin-list-container, #news-list-container,
     #sched-list-container, #chat-messages-container, #chat-members-container, tbody) > :nth-child(7)  { --stagger-index: 6; }
 :is(.tab-view.active, .dashboard-grid, .grid-2col, .grid-3col, .seating-grid-container,
-    #bulletin-list-container, #approval-list-container, #news-list-container,
+    #bulletin-list-container, #news-list-container,
     #sched-list-container, #chat-messages-container, #chat-members-container, tbody) > :nth-child(8)  { --stagger-index: 7; }
 :is(.tab-view.active, .dashboard-grid, .grid-2col, .grid-3col, .seating-grid-container,
-    #bulletin-list-container, #approval-list-container, #news-list-container,
+    #bulletin-list-container, #news-list-container,
     #sched-list-container, #chat-messages-container, #chat-members-container, tbody) > :nth-child(n+9) { --stagger-index: 8; }
 
 /* List rows slide in from the left, cards pop upward.
    掲示板左列は選択枠のFLIP移動だけを使う（列表全体のスライド・フラッシュはしない） */
-:is(#approval-list-container, #news-list-container,
+:is(#news-list-container,
     #sched-list-container, #chat-messages-container, #chat-members-container,
     tbody) > * {
   animation-name: rowIn;

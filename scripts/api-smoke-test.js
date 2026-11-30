@@ -112,7 +112,7 @@ console.log(
 );
 await get('/bulletins');
 await get('/chat/channels');
-await get('/approvals');
+await get('/approvals/cards');
 
 // 実行ごとに一意な日付を用いて、既存データ蓄積による誤判定 (常時 409) を防ぐ
 const uniqDate = new Date(Date.now() + 40 * 86400000).toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
@@ -149,21 +149,14 @@ try {
 console.log('POST /auth/reset-password-invitation ->', resetRes.status, show(JSON.stringify(resetJson), 220));
 console.log('RESET_PASSWORD_CHECK', resetRes.status === 404 ? 'OK (未登録教職員番号は 404)' : 'NG');
 
-// --- 決裁ワークフロー (approvals) と専用チャット自動連携の検証 ---
-const created = await post('/approvals', {
-  title: 'API決裁申請確認',
-  category: 'PURCHASE',
-  description: 'スモークテストによる自動生成申請',
-  amount: 15000,
-  approver_id: 't-tanaka',
-});
-
-const approvalId = created?.approval?.id || created?.data?.id || created?.id;
-
-if (approvalId) {
-  await get(`/approvals/${approvalId}`);
-  await put(`/approvals/${approvalId}/process`, { status: 'APPROVED', comment: 'スモークテスト承認' });
+// --- 簡易承認カード（cards）の被覆。旧決裁申請 API（/api/approvals）は撤廃済み ---
+const cardsList = await getJson('/approvals/cards');
+const firstCardId = (cardsList.cards || [])[0]?.id;
+if (firstCardId) {
+  await get(`/approvals/cards/${firstCardId}`);
+  await get(`/approvals/cards/${firstCardId}/chat`);
 }
+console.log('CARDS_CHECK', Array.isArray(cardsList.cards) ? `OK (cards=${cardsList.cards.length})` : 'NG');
 
 // --- 広域 GET 網羅 (モデル / サービスの整合確認・全トップレベルAPIを叩く＝第7条) ---
 const sweep = [

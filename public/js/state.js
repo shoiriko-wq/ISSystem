@@ -21,7 +21,9 @@ export const state = {
     bulletin: 0,
     // v3.1: ダッシュボード「本日の連絡」ヘッダーのバッヂ（対象日が本日かつ未読）
     bulletinToday: 0,
-    chat: 0
+    chat: 0,
+    // ダッシュボード「未読メール」フレーム（全アカウント受信箱の未読合計。mail.module.js が同期する）
+    mail: 0
   }
 };
 

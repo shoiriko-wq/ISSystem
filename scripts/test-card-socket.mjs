@@ -6,6 +6,7 @@
  *  2. card:responded → 回答確定が全端末へ届き、response_count / unanswered_count が実数で伝播する
  *  3. card:chat_opened → 「チャットを開く」で惰性作成された専用スレッド (WORKFLOW) とメンバーが伝播する
  *  4. 専用スレッドは通常チャット一覧へ現れ、カード本文の逆参照 (chat_channels.card_id) が刻まれる
+ *  5. card:dismissed（処理済み）は本人のパーソナルルーム (user:<id>) だけに届く。自分一覧から消え、include_dismissed=true（「処理済み」フィルタ）で読める。他人一覧は影響しない。後片付けでマーク残0
  *
  * 実行: node --env-file=.env scripts/test-card-socket.mjs  (ISSystem サーバーが必要 / 3443)
  *  options: UI_BASE=https://127.0.0.1:3443 CARD_PROBE_PASS=password123
@@ -217,6 +218,68 @@ async function main() {
     JSON.stringify({ opened: statusBody?.opened, channel: statusBody?.channel?.id })
   );
 
+  // --- 5. card:dismissed（処理済みは個人マーク＝本人のパーソナルルームだけに届く）---
+  const markDisA = creatorClient.events.length;
+  const markDisB = targetClient.events.length;
+  const dismissRes = await caFetch(`${BASE}/api/approvals/cards/${cardId}/dismiss`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${target}` },
+    body: JSON.stringify({}),
+  });
+  const dismissBody = await dismissRes.json().catch(() => ({}));
+  record(
+    '回答済みの対象メンバーの処理済み REST が 201（dismissed=true / reused=false）',
+    dismissRes.status === 201 && dismissBody?.dismissed === true && dismissBody?.reused === false && Boolean(dismissBody?.dismissed_at),
+    `status=${dismissRes.status} reused=${dismissBody?.reused}`
+  );
+
+  const dismissEventB = await waitForEvent(targetClient, 'card:dismissed', markDisB);
+  const dismissEventsA = creatorClient.events.slice(markDisA).filter((e) => e.event === 'card:dismissed');
+  record(
+    'card:dismissed は本人の部屋 (user:t-tanaka) だけに届き、起案者 (user:kyomu01) の部屋へは届かない（処理済みは個人マーク）',
+    dismissEventB?.payload?.card_id === cardId &&
+      dismissEventB?.payload?.user_id === 't-tanaka' &&
+      dismissEventB?.payload?.dismissed === true &&
+      dismissEventsA.length === 0,
+    `B=${JSON.stringify(dismissEventB?.payload)} A件=${dismissEventsA.length}`
+  );
+
+  const targetListRes = await caFetch(`${BASE}/api/approvals/cards`, { headers: { Authorization: `Bearer ${target}` } });
+  const targetListBody = await targetListRes.json().catch(() => ({}));
+  const targetCards = targetListBody?.cards || [];
+  const creatorListRes = await caFetch(`${BASE}/api/approvals/cards`, { headers: { Authorization: `Bearer ${creator}` } });
+  const creatorListBody = await creatorListRes.json().catch(() => ({}));
+  const creatorCards = creatorListBody?.cards || [];
+  record(
+    '処理済みで対象者自身の一般一覧からカードが消える。起案者一覧は影響しない（他人の画面は変わらない）',
+    !targetCards.some((c) => c.id === cardId) && creatorCards.some((c) => c.id === cardId),
+    `target=${targetCards.length}件 creator=${creatorCards.length}件`
+  );
+
+  const dismViewRes = await caFetch(`${BASE}/api/approvals/cards?include_dismissed=true`, {
+    headers: { Authorization: `Bearer ${target}` },
+  });
+  const dismViewBody = await dismViewRes.json().catch(() => ({}));
+  const dismCard = (dismViewBody?.cards || []).find((c) => c.id === cardId);
+  record(
+    'include_dismissed=true（「処理済み」フィルタ）で自分の処理済みカードが my_dismissed_at と共に読める',
+    Boolean(dismCard) && Boolean(dismCard?.my_dismissed_at) && dismCard.my_dismissed_at > '2020-01-01',
+    JSON.stringify({ id: dismCard?.id, my_dismissed_at: dismCard?.my_dismissed_at })
+  );
+
+  const undismissRes = await caFetch(`${BASE}/api/approvals/cards/${cardId}/dismiss`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${target}` },
+  });
+  const undismissBody = await undismissRes.json().catch(() => ({}));
+  const backListRes = await caFetch(`${BASE}/api/approvals/cards`, { headers: { Authorization: `Bearer ${target}` } });
+  const backBody = await backListRes.json().catch(() => ({}));
+  record(
+    'DELETE（「処理済みから戻す」）でマークが消え、対象者の一般一覧へカードが戻る',
+    undismissRes.status === 200 && undismissBody?.dismissed === false && (backBody?.cards || []).some((c) => c.id === cardId),
+    `status=${undismissRes.status}`
+  );
+
   const db = new Client(config.db);
   await db.connect();
   const backRef = await db.query(`SELECT card_id FROM chat_channels WHERE id = $1`, [channelId]);
@@ -224,6 +287,15 @@ async function main() {
     'chat_channels.card_id にカードが刻まれ、専用チャットの冒頭固定表示へ使える',
     backRef.rows[0]?.card_id === cardId,
     `card_id=${backRef.rows[0]?.card_id}`
+  );
+  const dismLeft = await db.query(
+    `SELECT COUNT(*)::int AS n FROM simple_card_dismissals WHERE card_id = $1 AND user_id IN ('t-tanaka','kyomu01')`,
+    [cardId]
+  );
+  record(
+    '後片付け：プローブが作った処理済みマークは取り消され DB に残らない（残0）',
+    dismLeft.rows[0].n === 0,
+    `n=${dismLeft.rows[0].n}`
   );
   await db.end();
 

@@ -19,6 +19,18 @@ function broadcast(req, event, payload, roomUserIds = []) {
   io.emit(event, payload);
 }
 
+/**
+ * 個人マーク専用（パーソナルルーム user:<id> にだけ届ける）。全体.emit は行わない
+ * ＝処理済みは個人マークであり、他人の画面・件数バーを揺らさない
+ */
+function broadcastPrivate(req, event, payload, roomUserIds = []) {
+  const io = req.app.get('io');
+  if (!io) return;
+  for (const uid of new Set(roomUserIds)) {
+    io.to(`user:${uid}`).emit(event, payload);
+  }
+}
+
 export const simpleCardController = {
   /**
    * 自分に関係するカード一覧（起案者・対象メンバー）
@@ -27,7 +39,8 @@ export const simpleCardController = {
   async listCards(req, res, next) {
     try {
       const user = req.user;
-      const cards = await simpleCardService.listCards(user.id);
+      const includeDismissed = String(req.query.include_dismissed ?? '') === 'true';
+      const cards = await simpleCardService.listCards(user.id, { includeDismissed });
       return res.status(200).json({ success: true, count: cards.length, cards });
     } catch (error) {
       next(error);
@@ -124,6 +137,63 @@ export const simpleCardController = {
           target_count: result.target_count,
           unanswered_count: result.unanswered_count,
         },
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  /**
+   * 処理済みマークの確定（起案者・対象メンバーのみ、回答確定後・受付終了後。冪等＝新規 201、既知 200）
+   * POST /api/approvals/cards/:id/dismiss
+   */
+  async dismissCard(req, res, next) {
+    try {
+      const user = req.user;
+      const result = await simpleCardService.dismissCard(req.params.id, user);
+
+      // 処理済みは個人マーク。本人のパーソナルルーム (user:<id>) へだけ届ける（他端末の自分のページが一覧とダッシュボード件数を追従する）
+      broadcastPrivate(req, 'card:dismissed', {
+        card_id: result.card.id,
+        card_type: result.card.card_type,
+        title: result.card.title,
+        user_id: user.id,
+        dismissed: true,
+      }, [user.id]);
+
+      return res.status(result.reused ? 200 : 201).json({
+        success: true,
+        dismissed: true,
+        reused: result.reused,
+        dismissed_at: result.dismissed_at,
+        card: { id: result.card.id, dismissed: true },
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  /**
+   * 処理済みマークの取り消し（一覧へ戻す。マークが無い時は 404）
+   * DELETE /api/approvals/cards/:id/dismiss
+   */
+  async undismissCard(req, res, next) {
+    try {
+      const user = req.user;
+      const result = await simpleCardService.undismissCard(req.params.id, user);
+
+      broadcastPrivate(req, 'card:dismissed', {
+        card_id: result.card.id,
+        card_type: result.card.card_type,
+        title: result.card.title,
+        user_id: user.id,
+        dismissed: false,
+      }, [user.id]);
+
+      return res.status(200).json({
+        success: true,
+        dismissed: false,
+        card: { id: result.card.id, dismissed: false },
       });
     } catch (error) {
       next(error);

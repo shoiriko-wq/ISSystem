@@ -155,10 +155,16 @@ export const simpleCardService = {
 
   /**
    * 自分に関係するカード一覧（起案者・対象者）をUI向けに装飾する
+   * ★ 既定は自分が処理済みマークしたカードを除外する（一覧・件数・ダッシュボードの3件数から見えない＝§16）。
+   *   UI の「処理済み」フィルタは `includeDismissed=true` で読む（`dismissed_at` 付きで返す）
    * @param {string} userId
+   * @param {Object} [opts]
+   * @param {boolean} [opts.includeDismissed]
    */
-  async listCards(userId) {
-    const rows = await simpleCardModel.listCardsForUser(userId);
+  async listCards(userId, opts = {}) {
+    const rows = await simpleCardModel.listCardsForUser(userId, {
+      includeDismissed: opts.includeDismissed === true,
+    });
     const cards = [];
     for (const row of rows) {
       const targets = await simpleCardModel.listTargetUsers(row);
@@ -183,6 +189,8 @@ export const simpleCardService = {
         chat_opened: Boolean(row.chat_channel_id),
         options: row.card_type === 'SURVEY' ? await simpleCardModel.listOptions(row.id) : [],
         is_descriptive_survey: row.card_type === 'SURVEY' && Number(row.option_count) === 0,
+        is_dismissed: Boolean(row.my_dismissed_at),
+        dismissed_at: row.my_dismissed_at || null,
       });
     }
     return cards;
@@ -209,12 +217,19 @@ export const simpleCardService = {
     const responses = await simpleCardModel.listResponses(cardId);
     const options = card.card_type === 'SURVEY' ? await simpleCardModel.listOptions(cardId) : [];
     const myResponse = responses.find((r) => String(r.user_id) === String(user.id)) || null;
+    const myDismissal = await simpleCardModel.findDismissal(cardId, user.id);
+    const iCanRespond = isTarget && acceptState(card) === 'OPEN' && !myResponse;
 
     return {
       ...card,
       is_creator: isCreator,
-      can_respond: isTarget && acceptState(card) === 'OPEN' && !myResponse,
+      can_respond: iCanRespond,
       accept_state: acceptState(card),
+      // 処理済み（一覧からの個人dismissal）。自分の回答が確定したか受付終了した者だけが付けられる
+      is_dismissed: Boolean(myDismissal),
+      dismissed_at: myDismissal ? myDismissal.dismissed_at : null,
+      // 起案者は常時、対象メンバーは回答確定後・受付終了後だけ処理済みマークを付けられる
+      can_dismiss: !myDismissal && (isCreator || !iCanRespond),
       target_count: targets.length,
       response_count: responses.length,
       unanswered_count: targets.length - responses.length,
@@ -326,6 +341,96 @@ export const simpleCardService = {
       target_count: targets.length,
       unanswered_count: targets.length - allResponses.length,
     };
+  },
+
+  /**
+   * 処理済みマークの確定（自分用の「一覧から見えないようにする」マーク。カード本体・回答・チャットは消さない）
+   * ★ 起案者・対象メンバーのみ。未回答で受付中（can_respond）の者は 409（回答してから処理済み）
+   * ★ 冪等（既存行は変えない）。新規 201、既知 200 `reused:true`
+   * @param {string} cardId
+   * @param {Object} user - { id, name }
+   */
+  async dismissCard(cardId, user) {
+    const card = await simpleCardModel.findCardById(cardId);
+    if (!card) {
+      throw new ApiError(404, '指定された簡易承認カードが見つかりません。');
+    }
+
+    const targets = await simpleCardModel.listTargetUsers(card);
+    const isCreator = String(card.creator_id) === String(user.id);
+    const isTarget = targets.some((t) => String(t.id) === String(user.id));
+    if (!isCreator && !isTarget) {
+      throw new ApiError(403, 'このカードの起案者・対象メンバーではないため、処理済みマークを付けられません。');
+    }
+
+    const myResponse = await simpleCardModel.findResponse(cardId, user.id);
+    // 起案者は回答しないので常時処理済みできる。対象メンバーは自分の回答確定後・受付終了後だけ（未回答で受付中は 409）
+    if (!isCreator && acceptState(card) === 'OPEN' && !myResponse) {
+      throw new ApiError(409, '未回答のカードは処理済みできません。回答を送ってから処理済みとして一覧から隠してください。');
+    }
+
+    const existing = await simpleCardModel.findDismissal(cardId, user.id);
+    if (existing) {
+      return { card, dismissed: true, reused: true, dismissed_at: existing.dismissed_at };
+    }
+
+    const row = await simpleCardModel.insertDismissal(cardId, user.id);
+
+    try {
+      await auditModel.logAction({
+        userId: user.id,
+        userName: user.name,
+        action: 'DISMISS_SIMPLE_CARD',
+        targetEntity: 'SIMPLE_CARD',
+        targetId: cardId,
+        changesJson: JSON.stringify({
+          dismissed: true,
+          my_response: myResponse ? (myResponse.choice ?? myResponse.option_id ?? 'comment') : null,
+          accept_state: acceptState(card),
+        }),
+      });
+    } catch (err) {}
+
+    return { card, dismissed: true, reused: false, dismissed_at: row ? row.dismissed_at : nowIso() };
+  },
+
+  /**
+   * 処理済みマークの取り消し（一覧へ戻す）。マークが無かった時は 404
+   * @param {string} cardId
+   * @param {Object} user - { id, name }
+   */
+  async undismissCard(cardId, user) {
+    const card = await simpleCardModel.findCardById(cardId);
+    if (!card) {
+      throw new ApiError(404, '指定された簡易承認カードが見つかりません。');
+    }
+
+    const targets = await simpleCardModel.listTargetUsers(card);
+    const isCreator = String(card.creator_id) === String(user.id);
+    const isTarget = targets.some((t) => String(t.id) === String(user.id));
+    if (!isCreator && !isTarget) {
+      throw new ApiError(403, 'このカードの起案者・対象メンバーではないため、処理済みマークを取り消せません。');
+    }
+
+    const existing = await simpleCardModel.findDismissal(cardId, user.id);
+    if (!existing) {
+      throw new ApiError(404, 'このカードは処理済みとしてマークされていません。');
+    }
+
+    await simpleCardModel.deleteDismissal(cardId, user.id);
+
+    try {
+      await auditModel.logAction({
+        userId: user.id,
+        userName: user.name,
+        action: 'UNDISMISS_SIMPLE_CARD',
+        targetEntity: 'SIMPLE_CARD',
+        targetId: cardId,
+        changesJson: JSON.stringify({ dismissed: false, dismissed_at: existing.dismissed_at }),
+      });
+    } catch (err) {}
+
+    return { card, dismissed: false };
   },
 
   /**

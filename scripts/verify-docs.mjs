@@ -181,6 +181,45 @@ const junk = tracked.split(/\r?\n/).filter((f) => {
 });
 record('検証用一時成果物を Git が追跡していない', junk.length === 0, junk.slice(0, 15).join(' | '));
 
+// --- 9. 簡易承認カードの処理済み（一覧からの個人dismissal。v3.2.1追加16・2026-11-30） ---
+// 処理済みは自分用の個人マーク＝カード本体・回答・専用チャットを消さない（非破壊）。socket は本人ルームのみ（全体 io.emit なし）
+const uiRows = readme.split(/\r?\n/);
+const cardsUiRow = uiRows.find((l) => l.includes('test:ui:cards')) || '';
+const socketUiRow = uiRows.find((l) => l.includes('test:ui:card-socket')) || '';
+const apiCardsRow = uiRows.find((l) => l.includes('/api/approvals/cards') && l.includes('simplecard.controller.js')) || '';
+
+record('README cards 実測値+処理済み条（924行・58項目・DISMISSED・#card-dismiss-btn・broadcastPrivate・include_dismissed）',
+  cardsUiRow.includes('924行') && cardsUiRow.includes('58項目') && cardsUiRow.includes('処理済み') &&
+  cardsUiRow.includes('DISMISSED') && cardsUiRow.includes('#card-dismiss-btn') && cardsUiRow.includes('broadcastPrivate') &&
+  cardsUiRow.includes('include_dismissed'));
+
+record('README card-socket 実測値+処理済み条（318行・16項目・card:dismissed・user:<id> のみ）',
+  socketUiRow.includes('318行') && socketUiRow.includes('16項目') && socketUiRow.includes('card:dismissed') &&
+  socketUiRow.includes('user:<id>'));
+
+record('README APIカード 処理済み条（simple_card_dismissals・/dismiss・include_dismissed・非破壊）',
+  apiCardsRow.includes('simple_card_dismissals') && apiCardsRow.includes('/dismiss') &&
+  apiCardsRow.includes('include_dismissed') && apiCardsRow.includes('非破壊'));
+
+record('仕様書 処理済み条（simple_card_dismissals・処理済み・card:dismissed・broadcastPrivate・UNIQUE (card_id, user_id)・v3.2.1追加16）',
+  spec.includes('simple_card_dismissals') && spec.includes('処理済み（一覧からの個人dismissal）') &&
+  spec.includes('card:dismissed') && spec.includes('broadcastPrivate') &&
+  spec.includes('UNIQUE (card_id, user_id)') && spec.includes('v3.2.1追加16'));
+
+const changelogText = read('CHANGELOG.md');
+record('CHANGELOG 処理済み条（2026-11-30・処理済み・simple_card_dismissals・card:dismissed・broadcastPrivate・include_dismissed）',
+  changelogText.includes('2026-11-30') && changelogText.includes('処理済み') && changelogText.includes('simple_card_dismissals') &&
+  changelogText.includes('card:dismissed') && changelogText.includes('broadcastPrivate') &&
+  changelogText.includes('include_dismissed'));
+
+record('コードの処理済み実在（simple_card_dismissals・POST/DELETE /dismiss・broadcastPrivate・DISMISSED フィルタ）',
+  fs.readFileSync(path.join(ROOT, 'db/schema.sql'), 'utf8').includes('simple_card_dismissals') &&
+  fs.readFileSync(path.join(ROOT, 'src/routes/index.js'), 'utf8').includes('/approvals/cards/:id/dismiss') &&
+  fs.readFileSync(path.join(ROOT, 'src/controllers/simplecard.controller.js'), 'utf8').includes('broadcastPrivate') &&
+  fs.readFileSync(path.join(ROOT, 'public/js/modules/cards.module.js'), 'utf8').includes('data-card-filter="DISMISSED"'));
+
+// --- 表示 ---
+
 // --- 表示 ---
 console.log('=== ドキュメント検証レポート ===');
 for (const r of results) {

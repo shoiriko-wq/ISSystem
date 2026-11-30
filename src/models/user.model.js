@@ -117,7 +117,7 @@ export const userModel = {
   async listAll() {
     try {
       // is_kyomu / is_parttime も返す（職員一覧の種別表示と管理者編集の prefill に使う）
-      const res = await query(`SELECT id, staff_code, email, name, role, grade, department, extension_number, avatar_url, subjects, is_kyomu, is_parttime, must_change_password FROM users ORDER BY name ASC`);
+      const res = await query(`SELECT id, staff_code, email, name, role, grade, department, extension_number, avatar_url, subjects, is_kyomu, is_parttime, must_change_password, is_active FROM users ORDER BY name ASC`);
       return res.rows.map(withSubjects);
     } catch (err) {
       return Array.from(mockUsers.values());

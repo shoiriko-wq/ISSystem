@@ -4,6 +4,9 @@
 
  * ダッシュボード描画・天気情報・統合サマリーコントローラー (本日の施設予約・行事表示完全対応版)
 
+ * 上段3カード（労い・年休等・出張・簡易承認）、左カラム＝本日の連絡＋未読メール、右カラム＝施設予約・校内行事・教育ニュース。
+ * 簡易承認と未読メールの各カードは見出し行の右端にタブへ飛ぶボタン（件数付き）を持つ。
+
  */
 
 
@@ -14,7 +17,9 @@ import { escapeHTML, refreshLucideIcons, openModal, closeModal, showToast, userA
 
 import { switchTab } from '../main.js';
 
-import { state, subscribeState } from '../state.js';
+import { state, subscribeState, setUnreadCount } from '../state.js';
+
+import { getMailSummary } from './mail.module.js';
 
 import { loadAbsenceSummary, openAbsenceModal } from './absence.module.js';
 
@@ -293,10 +298,10 @@ export function initDashboardModule() {
 
     <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
 
-      <!-- 上段3カード（労い・年休等・出張・要対応タスク）は「面」＝カード自体はクリックできない。
+      <!-- 上段3カード（労い・年休等・出張・簡易承認）は「面」＝カード自体はクリックできない。
            card--static で指カーソル・ホバーリング・浮き上がり等のクリック誘導効果を付けない
            （readability.css 第9節/第10節）。カード内の role="button" タイル（年休等・出張）と
-           「承認依頼一覧へ」ボタンはクリック可能なので従来どおり pointer + リングが出る。 -->
+           簡易承認カードの見出し右端ボタンはクリック可能なので従来どおり pointer + リングが出る。 -->
       <div class="card card--framed card--static p-5 bg-gradient-to-br from-accent-soft via-surface-soft to-surface-strong border-accent-soft md:col-span-2 flex flex-col justify-between dash-fx-card">
 
         <div id="dash-fx-layer" class="dash-fx-layer" aria-hidden="true"></div>
@@ -360,16 +365,23 @@ export function initDashboardModule() {
 
 
 
-      <!-- 未処理タスク・承認サマリー -->
+      <!-- 簡易承認サマリー（見出し右端のボタンで簡易承認タブを開く） -->
 
       <div class="card card--framed card--static p-4 flex flex-col justify-between">
 
-        <!-- 見出しは他のセクションと同一の作法: h3 + w-4 アイコンが先、タイトルが後（gap-2） -->
-        <div class="flex items-center mb-2">
+        <!-- 見出し行: 左に h3（アイコン→タイトル・gap-2）、右に見出し右端の操作ボタン。
+             justify-between は見出しと右端の操作部を分ける目的（見出し内のアイコンとタイトルは引き離さない） -->
+        <div class="flex items-center justify-between mb-2">
 
           <h3 class="font-bold text-xs text-main flex items-center gap-2">
-            <i data-lucide="check-square" class="w-4 h-4 text-warning shrink-0"></i> 要対応タスク
+            <i data-lucide="check-square" class="w-4 h-4 text-warning shrink-0"></i> 簡易承認
           </h3>
+
+          <button type="button" id="dash-btn-approval" class="btn-secondary py-1.5 px-2 text-[11px] flex items-center justify-center gap-1.5 shrink-0" title="簡易承認カードの一覧を開く">
+            <i data-lucide="check-square" class="w-3.5 h-3.5 shrink-0"></i>
+            <span class="pt-0.5 whitespace-nowrap">簡易承認</span>
+            <span id="dash-btn-approval-count" class="font-bold text-warning pt-0.5 whitespace-nowrap">0件</span>
+          </button>
 
         </div>
 
@@ -377,7 +389,7 @@ export function initDashboardModule() {
 
           <div class="flex justify-between items-center p-2 rounded bg-surface-strong border border-divider">
 
-            <span class="text-soft">未処理の承認・請求:</span>
+            <span class="text-soft">要回答:</span>
 
             <span class="font-bold text-warning" id="dash-pending-approvals">0件</span>
 
@@ -385,19 +397,13 @@ export function initDashboardModule() {
 
           <div class="flex justify-between items-center p-2 rounded bg-surface-strong border border-divider">
 
-            <span class="text-soft">掲示板 未読連絡（全日）:</span>
+            <span class="text-soft">起案完了／起案中:</span>
 
-            <span class="font-bold text-accent" id="dash-unread-bulletins">0件</span>
+            <span class="font-bold whitespace-nowrap"><span id="dash-drafted-done" class="text-success">0件</span>／<span id="dash-drafted-open" class="text-warning">0件</span></span>
 
           </div>
 
         </div>
-
-        <button id="dash-btn-approval" class="text-[11px] text-warning hover-text-warning-strong font-semibold text-right flex items-center justify-end gap-1 mt-1">
-
-          承認依頼一覧へ <i data-lucide="chevron-right" class="w-3 h-3"></i>
-
-        </button>
 
       </div>
 
@@ -411,7 +417,7 @@ export function initDashboardModule() {
 
       
 
-      <!-- 左カラム : 重要掲示板 & 教育ニュースサマリー -->
+      <!-- 左カラム : 本日の連絡（重要掲示板） & 未読メールサマリー -->
 
       <div class="dash-col-main space-y-6">
 
@@ -442,28 +448,33 @@ export function initDashboardModule() {
 
 
 
-        <!-- 最新教育ニュース速報 統合ウィジェット -->
 
+        <!-- 未読メールサマリー（本日の連絡の下）。件数は全アカウント受信箱の未読合計（サーバー全履歴）。
+             行はクリック不可の面（指カーソルなし・枠2px）。未読メールを開くのは見出し行右端の「未読メール」ボタン -->
         <div class="card p-5">
 
           <div class="flex items-center justify-between mb-4">
 
             <h3 class="font-bold text-sm text-main flex items-center gap-2">
 
-              <i data-lucide="newspaper" class="w-4 h-4 text-accent shrink-0"></i> ピックアップ教育ニュース
+              <i data-lucide="mail" class="w-4 h-4 text-info shrink-0"></i>
+              未読メール
+              <span id="dash-mail-count" class="dash-facility-count">0件</span>
 
             </h3>
 
-            <button type="button" id="dash-btn-news-share" class="btn-secondary py-1 px-2.5 text-sm shrink-0 flex items-center gap-1.5" title="記事URLをピノックアップ教育ニュースへ共有（リンク追加）">
-              <i data-lucide="share-2" class="w-3.5 h-3.5"></i> 記事を共有
+            <button type="button" id="dash-btn-mail" class="btn-secondary py-1.5 px-2 text-[11px] flex items-center justify-center gap-1.5 shrink-0" title="未読メールの一覧を開く">
+              <i data-lucide="mail" class="w-3.5 h-3.5 shrink-0"></i>
+              <span class="pt-0.5 whitespace-nowrap">未読メール</span>
+              <span id="dash-btn-mail-count" class="font-bold text-info pt-0.5 whitespace-nowrap">0件</span>
             </button>
 
           </div>
 
-          <!-- 一覧は1列（本日の連絡と同一の dash-news-list・gap 0.75rem）。2列にはしない -->
-          <div id="dash-news-summary" class="dash-news-list">
+          <!-- 一覧は1列（本日の連絡と同一の dash-news-list・gap 0.75rem）。行は面なので指カーソルを出さない -->
+          <div id="dash-mail-summary" class="dash-news-list">
 
-            <div class="text-xs text-muted py-4 text-center">ニュースを取得中...</div>
+            <div class="text-xs text-muted py-4 text-center">読み込み中...</div>
 
           </div>
 
@@ -524,6 +535,33 @@ export function initDashboardModule() {
           <div id="dash-today-schedules" class="space-y-2 text-xs">
 
             <div class="text-muted py-2 text-center">本日の行事は登録されていません</div>
+
+          </div>
+
+        </div>
+
+        <!-- 最新教育ニュース速報 統合ウィジェット（本日の校内行事の下。右カラムの幅はいっぱい使わない） -->
+
+        <div class="card p-5">
+
+          <div class="flex items-center justify-between mb-4">
+
+            <h3 class="font-bold text-sm text-main flex items-center gap-2">
+
+              <i data-lucide="newspaper" class="w-4 h-4 text-accent shrink-0"></i> ピックアップ教育ニュース
+
+            </h3>
+
+            <button type="button" id="dash-btn-news-share" class="btn-secondary py-1 px-2.5 text-sm shrink-0 flex items-center gap-1.5" title="記事URLをピノックアップ教育ニュースへ共有（リンク追加）">
+              <i data-lucide="share-2" class="w-3.5 h-3.5"></i> 記事を共有
+            </button>
+
+          </div>
+
+          <!-- 一覧は1列（本日の連絡と同一の dash-news-list・gap 0.75rem）。2列にはしない -->
+          <div id="dash-news-summary" class="dash-news-list">
+
+            <div class="text-xs text-muted py-4 text-center">ニュースを取得中...</div>
 
           </div>
 
@@ -674,6 +712,9 @@ function bindDashboardEvents() {
 
   document.getElementById('dash-btn-approval')?.addEventListener('click', () => switchTab('approval'));
 
+  // 下部ナビ右ボタン: 未読メールタブを開く（件数は「未読メール」フレームと同一）
+  document.getElementById('dash-btn-mail')?.addEventListener('click', () => switchTab('mail'));
+
   // v3.1「本日の連絡」カード = 施設予約 (data-facility-open) と同じ button 慣習。
   // クリックは PUT /api/bulletins/:id/read のみ。タブ移動もモーダルも開かない。既読カードは API を叩かない（冪等）
   document.getElementById('dash-pinned-bulletins')?.addEventListener('click', (e) => {
@@ -686,12 +727,15 @@ function bindDashboardEvents() {
     renderDashTodayBulletins();
   });
 
-  // 未読バッヂ追従（全日ラベル・本日バッヂ・カードの未読マーカー）。DOM 書き出しの本体は main.js の subscribeState
+  // 未読バッヂ追従（本日バッヂ・カードの未読マーカー・未読メール件数）。全日未読の行は簡易承認カードから撤去済み
   subscribeState((s, key) => {
     if (key !== 'unreadCounts') return;
-    const fullEl = document.getElementById('dash-unread-bulletins');
-    if (fullEl) fullEl.textContent = `${s.unreadCounts.bulletin}件`;
     renderDashTodayBulletins();
+    // 未読メール件数（mail.module.js が全アカウント合計を state.mail へ書く）でフレームとボタン件数を追従する
+    if (typeof s.unreadCounts.mail === 'number') {
+      mailSummary = { ...getMailSummary(), total: s.unreadCounts.mail };
+      renderDashMailSummary();
+    }
   });
 
   document.getElementById('dash-btn-news-share')?.addEventListener('click', () => openNewsShareModal());
@@ -1117,32 +1161,23 @@ export async function loadDashboardData() {
 
 
 
-  // ★ 4. 要対応タスク数（未処理承認・未読掲示）の更新
+  // ★ 4. 簡易承認の2件数（要回答・起案完了／起案中）と未読メールサマリーの更新
 
   // 年休等・出張サマリー (absence.module.js) を読み込み人数表示
 
   await loadAbsenceSummary();
 
-  const pendingApprovals = document.getElementById('dash-pending-approvals');
-
-  const unreadBulletins = document.getElementById('dash-unread-bulletins');
-
+  // 未読メールサマリー（全アカウント受信箱の未読合計＝サーバー全履歴、行は mail.module.js の store 由来）
+  await loadMailSummary();
 
 
-  // 未処理の承認申請 (PENDING) 件数を実データから取得
-  if (pendingApprovals) {
-    try {
-      const approvalRes = await apiGet('/approvals', { status: 'PENDING' });
-      const approvalList = approvalRes.approvals || (Array.isArray(approvalRes) ? approvalRes : []);
-      const pendingCount = approvalList.filter((a) => (a.status || 'PENDING') === 'PENDING').length;
-      pendingApprovals.textContent = `${pendingCount}件`;
-    } catch (e) {
-      console.warn('[Dashboard] 未処理承認数の取得に失敗:', e.message);
-      pendingApprovals.textContent = '--';
-    }
-  }
 
-  if (unreadBulletins) unreadBulletins.textContent = `${state.unreadCounts?.bulletin || 0}件`;
+
+
+  // 自分が未回答の簡易承認カード（cards.module.js と同じ can_respond）と起案の未完了・完了件数を実データから取得
+  await loadApprovalSummary();
+
+
 
 
 
@@ -1150,6 +1185,93 @@ export async function loadDashboardData() {
 
 }
 
+
+
+/**
+ * 簡易承認の3件数（要回答・起案未完了・起案完了）を実データから数えて描画する。
+ * 要回答 = 自分が回答できる OPEN カード（cards.module.js と同じ can_respond）
+ * 起案 未完了 = 自分が起案し対象者の回答が揃っていないカード
+ * 起案 完了 = 自分が起案し対象者の回答が揃ったカード
+ * cards.module.js の card:created / card:responded からも呼ばれる（socket の pending は cards が握る）
+ */
+export async function loadApprovalSummary() {
+  try {
+    const cardRes = await apiGet('/approvals/cards');
+    const cardList = cardRes.cards || [];
+    renderDashApprovalSummary({
+      toAnswer: cardList.filter((c) => c.can_respond).length,
+      draftedOpen: cardList.filter((c) => c.is_creator && Number(c.target_count) > 0 && Number(c.response_count) < Number(c.target_count)).length,
+      draftedDone: cardList.filter((c) => c.is_creator && Number(c.target_count) > 0 && Number(c.response_count) >= Number(c.target_count)).length
+    });
+  } catch (e) {
+    console.warn('[Dashboard] 承認件数の取得に失敗:', e.message);
+    renderDashApprovalSummary({ toAnswer: null, draftedOpen: null, draftedDone: null });
+  }
+}
+
+/** 3件数と「簡易承認」ボタンの件数を描画（100件超は 99+、取得失敗は --） */
+function renderDashApprovalSummary(c) {
+  const fmtCount = (n) => (n === null ? '--' : (n >= 100 ? '99+' : `${n}件`));
+  const put = (id, v) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = fmtCount(v);
+  };
+  put('dash-pending-approvals', c.toAnswer);
+  put('dash-drafted-open', c.draftedOpen);
+  put('dash-drafted-done', c.draftedDone);
+  put('dash-btn-approval-count', c.toAnswer);
+}
+
+/** 未読メールサマリー（件数はサーバー全履歴、行は mail.module.js の store 由来） */
+let mailSummary = { total: 0, accounts: 0, latest: [] };
+
+/**
+ * 未読メールサマリーの初期読み込み（件数の正はサーバーの全履歴未読合計 total_unread）。
+ * メール未設定（409）と読み込み失敗は 0件として扱う
+ */
+export async function loadMailSummary() {
+  try {
+    const res = await apiGet('/mail/counts');
+    const total = Number(res.total_unread ?? res.unread ?? 0);
+    setUnreadCount('mail', total);
+    mailSummary = { ...getMailSummary(), total };
+  } catch (e) {
+    mailSummary = { total: 0, accounts: 0, latest: [] };
+  }
+  renderDashMailSummary();
+}
+
+/** 未読メールフレーム（ヘッダー件数・ボタン件数・最新未読3件）を描画。行はクリック不可の面 */
+export function renderDashMailSummary(s = mailSummary) {
+  const cap = (n) => (n >= 100 ? '99+' : String(n));
+  const countEl = document.getElementById('dash-mail-count');
+  if (countEl) countEl.textContent = `${cap(s.total)}件`;
+  const btnCount = document.getElementById('dash-btn-mail-count');
+  if (btnCount) btnCount.textContent = `${cap(s.total)}件`;
+  const listEl = document.getElementById('dash-mail-summary');
+  if (!listEl) return;
+  if (!s.latest.length) {
+    listEl.innerHTML = '<div class="dash-mail-empty">未読メールはありません</div>';
+    return;
+  }
+  listEl.innerHTML = s.latest.map((m) => `
+    <div class="dash-mail-item">
+      <div class="dash-mail-subject text-xs font-bold text-main">${escapeHTML(m.subject)}</div>
+      <div class="dash-mail-meta text-[10px] text-muted mt-0.5 flex items-center gap-1.5">
+        <span class="font-mono shrink-0">${escapeHTML(dashMailTime(m.received_at))}</span>
+        <span class="truncate">${escapeHTML(m.sender)}</span>
+      </div>
+    </div>`).join('');
+}
+
+/** 未読メール行の時刻（JST。メール一覧の formatShort と同一書式） */
+function dashMailTime(value) {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value ?? '');
+  return d.toLocaleString('ja-JP', {
+    timeZone: 'Asia/Tokyo', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+  });
+}
 
 
 /**

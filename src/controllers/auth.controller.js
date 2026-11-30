@@ -347,8 +347,8 @@ export const authController = {
       const safeUsers = users.map((u) => {
         const { password_hash, ...rest } = u;
         if (privileged) return rest;
-        const { id, staff_code, name, role, grade, department, subjects, avatar_url, is_kyomu, is_parttime } = rest;
-        return { id, staff_code, name, role, grade, department, subjects, avatar_url, is_kyomu, is_parttime };
+        const { id, staff_code, name, role, grade, department, subjects, avatar_url, is_kyomu, is_parttime, is_active } = rest;
+        return { id, staff_code, name, role, grade, department, subjects, avatar_url, is_kyomu, is_parttime, is_active };
       });
       return res.status(200).json({ success: true, users: safeUsers });
     } catch (error) {

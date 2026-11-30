@@ -370,41 +370,6 @@ export const chatService = {
   },
 
   /**
-   * 決裁ワークフロー（物品購入リクエスト・出張申請等）連携専用チャットチャンネルの自動構築
-   * @param {Object} approvalData - { id, title, applicant_id, applicant_name, approver_id }
-   * @returns {Promise<Object>} 作成されたチャットチャンネル
-   */
-  async createWorkflowChannel(approvalData) {
-    const channelName = `【決裁協議】${approvalData.title}`;
-    const initialMemberIds = [approvalData.applicant_id];
-
-    if (approvalData.approver_id) {
-      initialMemberIds.push(approvalData.approver_id);
-    } else {
-      // 承認者未指定の場合、全教務主任・管理者を自動招待
-      const allUsers = await userModel.listAll();
-      const kyomuUsers = allUsers.filter(u => u.is_kyomu === true || u.role === 'ADMIN' || u.role === 'KYOMU');
-      kyomuUsers.forEach(u => initialMemberIds.push(u.id));
-    }
-
-    const workflowChannel = await chatModel.createChannel({
-      name: channelName,
-      type: 'WORKFLOW',
-      memberIds: Array.from(new Set(initialMemberIds)),
-    });
-
-    // 初期システム案内の自動投稿
-    await chatModel.sendMessage({
-      channel_id: workflowChannel.id,
-      sender_id: 'SYSTEM',
-      sender_name: 'システム自動通知',
-      message_text: `決裁申請「${approvalData.title}」の協議・問い合わせ専用チャットが自動開設されました。\n申請者: ${approvalData.applicant_name}`,
-    });
-
-    return workflowChannel;
-  },
-
-  /**
    * 既存チャンネルへのメンバー追加
    * @param {string} channelId
    * @param {string} targetUserId

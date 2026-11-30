@@ -11,7 +11,7 @@
 
 import { apiGet, apiPost, apiDelete } from '../api.js';
 import { escapeHTML, refreshLucideIcons, showToast, openModal, closeModal } from '../ui-helpers.js';
-import { state } from '../state.js';
+import { state, setUnreadCount } from '../state.js';
 import { socketClient } from '../socket.js';
 import { switchTab } from '../main.js';
 
@@ -438,13 +438,38 @@ function totalUnread() {
   return stores.reduce((sum, store) => sum + (store.inbox || []).filter((m) => !m.is_read).length, 0);
 }
 
-/** サイドメニューのメール未読バッジ（全アカウント合計） */
+/** サイドメニューのメール未読バッジ（全アカウント合計）と state 同期（ダッシュボード「未読メール」フレームが追従する） */
 function updateMailUnreadBadge() {
+  const n = totalUnread();
+  setUnreadCount('mail', n);
   const badge = document.getElementById('mail-unread-count');
   if (!badge) return;
-  const n = totalUnread();
   badge.textContent = n > 99 ? '99+' : String(n);
   badge.classList.toggle('hidden', n === 0);
+}
+
+/** ダッシュボード「未読メール」サマリー用（件数の正はサーバー全履歴の未読合計。行は読み込み済み store の最新未読3件） */
+export function getMailSummary() {
+  const rows = [];
+  for (const acc of accounts) {
+    const store = messagesByAccount[acc.id];
+    if (!store) continue;
+    for (const m of (store.inbox || [])) {
+      if (!m.is_read) rows.push({ m, acc });
+    }
+  }
+  rows.sort((a, b) => String(b.m.received_at || '').localeCompare(String(a.m.received_at || '')));
+  return {
+    total: totalUnread(),
+    accounts: accounts.length,
+    latest: rows.slice(0, 3).map(({ m, acc }) => ({
+      id: m.id,
+      subject: m.subject || '(件名なし)',
+      received_at: m.received_at,
+      sender: m.sender_name || m.sender_email || '',
+      account_email: acc.email_address || ''
+    }))
+  };
 }
 
 /** API 読み込み失敗時のカード */

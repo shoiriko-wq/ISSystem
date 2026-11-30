@@ -1,15 +1,20 @@
 /**
  * 職員室向け簡易承認カード UI 検証（実ブラウザ2端末・Socket 追従・チャット惰性作成）
  *
- * 検証項目（15項目）:
+ * 検証項目（58項目）:
+ *  0. メイン部のタイトルバー（h2「簡易承認カード」＋件数、「カードを作る」はバーの右端。メールのバーと同一の背景・枠・角丸・文字寸法を px で実測。旧決裁申請 UI は撤廃済み）
  *  1. 一覧描画（種別バッヂ・タイトル14px太字・回答数 x/y・行高35px・幅95%・行クリックのリング3px・未回答マーカ）
  *  2. 作成モーダルの7条件（種類・タイトル・内容・選択肢・全員に送る・送信対象名簿・作成ボタン）
- *  3. フィルタ（承認 / 自分が未回答 / 自分の起案）
- *  4. 詳細（起案者：未回答者一覧／対象者：回答ボタンは選択まで無効）
- *  5. 回答確定（回答一覧に自分の行、二回答は 409＝UNIQUE(card_id,user_id)）
- *  6. Socket 追従（card:responded で相手の詳細が 1/N に自動追従、card:chat_opened で部屋が並ぶ）
- *  7. チャット惰性作成（【承認】接頭辞の WORKFLOW 部屋、DB に card_id、チャットタブで開く、発言が双方向追従）
- *  8. 出欠のボタン語（参加／欠席）と期限経過後の回答フォーム非表示、選択肢式アンケート、記述式アンケート
+ *  3. 送信対象の個別チェック（実マウスクリックで押下でき、押下は保持される。個別だけのカードは選んだ N 名だけ＝DB の target 行と一覧行 0/N、選ばれた者だけ MY_PENDING に出り API 行は can_respond、起案者は MY_PENDING に出ない）
+ *  3b. 3ページ同時（各ページの state は各自のログインユーザー。共有 localStorage の最終トークンに流されない）
+ *  4. フィルタ（承認 / 自分が未回答 / 自分の起案）
+ *  5. 詳細（起案者：未回答者一覧／対象者：回答ボタンは選択まで無効）
+ *  6. 回答確定（回答一覧に自分の行、二回答は 409＝UNIQUE(card_id,user_id)）
+ *  7. Socket 追従（card:responded で相手の詳細が 1/N に自動追従、card:chat_opened で部屋が並ぶ）
+ *  8. チャット惰性作成（【承認】接頭辞の WORKFLOW 部屋、DB に card_id、チャットタブで開く、発言が双方向追従）
+ *  9. 出欠のボタン語（参加／欠席）と期限経過後の回答フォーム非表示、選択肢式アンケート、記述式アンケート
+ *  10. 処理済み（回答後の「処理済み」ボタンで自分の一覧から隠す／件数バーも 1 減る／他人の一覧は影響しない／「処理済み」フィルタで復元表示／「処理済みから戻す」で元へ戻す）
+ *  11. Socket card:dismissed は処理済みした本人の部屋だけへ届く（他人の部屋は届かない＝個人マーク）。後片付けで simple_card_dismissals の残を 0 にする
  *
  * 必要環境: puppeteer-core と Chrome/Chromium、サーバー稼働（https://127.0.0.1:3443）、certs/issystem-ca.crt
  * 実行: node scripts/test-approval-cards.mjs   （先に npm run db:seed）
@@ -84,11 +89,11 @@ async function discoverUsers() {
   );
   const u1 = process.env.UI_USER ? rows.rows.find((r) => r.staff_code === process.env.UI_USER) : rows.rows[0];
   const u2 = process.env.UI_USER2 ? rows.rows.find((r) => r.staff_code === process.env.UI_USER2) : rows.rows[1];
-  return { a: u1, b: u2, db };
+  return { a: u1, b: u2, db, rows: rows.rows };
 }
 
-const login = async (browser, staffCode) => {
-  const page = await browser.newPage();
+const login = async (browser, staffCode, context = null) => {
+  const page = context ? await context.newPage() : await browser.newPage();
   page.on('pageerror', (e) => console.log('[page js error] ' + e.message));
   page.on('console', (m) => {
     if (m.type() === 'error') console.log('[console error] ' + m.text());
@@ -102,8 +107,22 @@ const login = async (browser, staffCode) => {
   await page.setViewport({ width: 1280, height: 900 });
   await page.goto(BASE, { waitUntil: 'networkidle2' });
   console.log('  login: page loaded for ' + staffCode);
-  await page.type('#login-userid', staffCode);
-  await page.type('#login-password', PASS);
+  // ブラウザコンテキスト共有のフォーム自動入力が前のログインの値を残すため、実入力前に欄を空にする
+  await page.evaluate(() => {
+    const u = document.getElementById('login-userid');
+    const p = document.getElementById('login-password');
+    if (u) u.value = '';
+    if (p) p.value = '';
+  });
+  // 背景タブでは keyboard type が届かないため value セット＋input/change で実入力する
+  await fill(page, 'login-userid', staffCode);
+  await fill(page, 'login-password', PASS);
+  const vals = await page.evaluate(() => ({ u: document.getElementById('login-userid').value, p: document.getElementById('login-password').value }));
+  const probe = await page.evaluate(async (u, p) => {
+    const r = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ staff_code: u, password: p }) });
+    return { status: r.status, body: JSON.stringify(await r.json()).slice(0, 130) };
+  }, vals.u, vals.p);
+  console.log('  login fields ' + JSON.stringify(vals) + ' probe ' + probe.status + ' ' + probe.body);
   await page.evaluate(() => window.handleLoginClick());
   await page.waitForSelector('#app-container:not(.hidden)', { timeout: 10000 });
   await sleep(1400);
@@ -144,6 +163,9 @@ const detailState = (page) =>
     responses: Array.from(document.querySelectorAll('#card-responses > div')).map((d) => d.textContent.replace(/\s+/g, ' ').trim()),
     unansVisible: !document.getElementById('card-unanswered').classList.contains('hidden'),
     unans: document.getElementById('card-unanswered').textContent.replace(/\s+/g, ' ').trim(),
+    // 処理済み（個人の一覧から隠す）ボタン
+    dismissHidden: document.getElementById('card-dismiss-btn').classList.contains('hidden'),
+    dismissText: document.getElementById('card-dismiss-btn').textContent.replace(/\s+/g, ' ').trim(),
   }));
 const chatState = (page) =>
   page.evaluate(() => ({
@@ -210,14 +232,60 @@ async function createCard(page, opt) {
       const c = document.getElementById('card-target-all');
       if (!c.checked) c.click();
     });
+  let want = null;
+  if (opt.picks) {
+    // 全員に送るを外して個別チェックを実マウスクリックで押下する（押下が保持されることの検証）
+    await page.evaluate(() => {
+      const c = document.getElementById('card-target-all');
+      if (c.checked) c.click();
+    });
+    // 名簿に過去の UI スイートが作ったアカウント（soft-disable や作られたての間）が混じると
+    // サーバーの在籍者検証（`is_active = true`）で 400 になり、3ページ目のログインもできない。
+    // シードされた在籍者（`discoverUsers` の rows）だけを選ぶ（実マウスクリックはそのまま）。
+    const allowed = opt.allowedIds || null;
+    want = await page.evaluate((allow) => {
+      const boxes = Array.from(document.querySelectorAll('#card-target-list input'));
+      const usable = allow === null ? boxes : boxes.filter((c) => allow.includes(c.id.replace('card-target-', '')));
+      return { picked: usable.slice(0, 2).map((c) => c.id), missing: usable.length >= 2 ? [] : usable.map((c) => c.id) };
+    }, allowed);
+    for (const boxId of want.picked) {
+      // 実マウスクリック（CSS.escape で id セレクタを作る）で押下する
+      const sel = await page.evaluate((cid) => '#' + CSS.escape(cid), boxId);
+      await page.click(sel);
+      const st = await page.evaluate((cid) => {
+        const el = document.getElementById(cid);
+        const r = el.getBoundingClientRect();
+        return { checked: el.checked, x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
+      }, boxId);
+      // 列表がスクロールして位置が動いた場合は今の中心を実マウスで再度押す
+      if (!st.checked) await page.mouse.click(st.x, st.y);
+      await sleep(150);
+    }
+  }
   const targetState = await page.evaluate(() => {
     const boxes = Array.from(document.querySelectorAll('#card-target-list input'));
-    return { allChecked: boxes.length > 0 && boxes.every((c) => c.checked && c.disabled) };
+    return {
+      total: boxes.length,
+      allChecked: boxes.length > 0 && boxes.every((c) => c.checked && c.disabled),
+      checkedCount: boxes.filter((c) => c.checked).length,
+      disabledCount: boxes.filter((c) => c.disabled).length,
+      checkedIds: boxes.filter((c) => c.checked).map((c) => c.id),
+    };
   });
   await page.click('#card-create-form button[type=submit]');
   await sleep(1500);
-  return { area, targetState };
+  return { area, targetState, picked: want ? want.picked : [], pickedMissing: want ? want.missing : [] };
 }
+
+/** 処理済みボタン（詳細フッター）を実クリックする（押下で自分の一覧から隠す／元へ戻す） */
+const clickDismiss = (page) =>
+  page.evaluate(() => {
+    document.getElementById('card-dismiss-btn').click();
+    return document.getElementById('card-dismiss-btn').textContent.replace(/\s+/g, ' ').trim();
+  });
+
+/** タイトルバーの件数バー（全N件 / 未回答N件）を実測する */
+const countBar = (page) => page.evaluate(() => document.getElementById('cards-count').textContent.replace(/\s+/g, ' ').trim());
 
 const pickChoice = (page, label) =>
   page.evaluate((label) => {
@@ -258,7 +326,9 @@ const toastTexts = (page) =>
   page.evaluate(() =>
     Array.from(document.querySelectorAll('#toast-container > div')).map((t) => t.textContent.replace(/\s+/g, ' ').trim())
   );
-const tokenOf = (page) => page.evaluate(() => localStorage.getItem('is_system_jwt_token_v251'));
+// トークンはページ内（state）で読む。ブラウザコンテキスト共有の localStorage は最後のログインが全ページに写るため使わない
+const tokenOf = (page) => page.evaluate(() => window.__cardsSnap().token);
+const who = (page) => page.evaluate(() => window.__cardsSnap().me);
 const rowFor = async (page, title) => (await rowTexts(page)).find((t) => t.includes(title)) || null;
 const evOf = (page, e) => page.evaluate((e) => window.__evFind(e), e);
 
@@ -283,10 +353,12 @@ const browser = await puppeteer.launch({
 
 const pageA = await login(browser, users.a.staff_code);
 console.log('login A ok:', users.a.staff_code, users.a.name);
-const pageB = await login(browser, users.b.staff_code);
+// 起案者（B）は別のブラウザコンテキストでログインする（localStorage 共有によるパーソナルルームの混線を避け、Socket の部屋を厳密に分離する）
+const ctxB = await browser.createBrowserContext();
+const pageB = await login(browser, users.b.staff_code, ctxB);
 console.log('login B ok:', users.b.staff_code, users.b.name);
-await hookEvents(pageA, ['card:created', 'card:responded', 'card:chat_opened']);
-await hookEvents(pageB, ['card:created', 'card:responded']);
+await hookEvents(pageA, ['card:created', 'card:responded', 'card:chat_opened', 'card:dismissed']);
+await hookEvents(pageB, ['card:created', 'card:responded', 'card:dismissed']);
 console.log('hooks installed');
 await openApprovalTab(pageA);
 await sleep(900);
@@ -307,6 +379,64 @@ const ts = Date.now();
 const TITLE = 'UI検証承認 ' + ts;
 const before = await snap(CREATOR);
 
+// ---- 0. メイン部のタイトルバー（他の機能と同一の形・寸法。「カードを作る」ボタンはそのバーの右端）----
+const head = await CREATOR.evaluate(() => {
+  const header = document.querySelector('#cards-section > div.bg-surface-strong');
+  const h2 = document.querySelector('#cards-section h2');
+  const btn = document.getElementById('card-create-btn');
+  const mailHeader = document.querySelector('#view-mail > div.bg-surface-strong');
+  const mailH2 = document.querySelector('#view-mail h2');
+  const g = (el) => (el ? getComputedStyle(el) : null);
+  const csHeader = g(header), csH2 = g(h2), csMailHeader = g(mailHeader), csMailH2 = g(mailH2);
+  const hr = header ? header.getBoundingClientRect() : null;
+  const h2r = h2 ? h2.getBoundingClientRect() : null;
+  return {
+    headerText: header ? header.textContent.replace(/\s+/g, ' ').trim() : '',
+    headerBg: csHeader.backgroundColor,
+    headerBorder: csHeader.borderTopWidth + ' ' + csHeader.borderTopStyle,
+    headerRadius: csHeader.borderTopLeftRadius,
+    headerPad: csHeader.paddingTop + ' ' + csHeader.paddingBottom,
+    headerH: hr ? Math.round(hr.height) : 0,
+    h2H: h2r ? Math.round(h2r.height) : 0,
+    btnH: btn ? Math.round(btn.getBoundingClientRect().height) : 0,
+    btnInsetDiff: btn ? Math.round((hr.right - btn.getBoundingClientRect().right) - parseFloat(csHeader.paddingRight) - parseFloat(csHeader.borderRightWidth)) : 99,
+    mailPad: csMailHeader.paddingTop + ' ' + csMailHeader.paddingBottom,
+    h2Size: csH2.fontSize,
+    h2Weight: csH2.fontWeight,
+    mailBg: csMailHeader.backgroundColor,
+    mailBorder: csMailHeader.borderTopWidth + ' ' + csMailHeader.borderTopStyle,
+    mailRadius: csMailHeader.borderTopLeftRadius,
+    mailSize: csMailH2.fontSize,
+    mailWeight: csMailH2.fontWeight,
+    btnInHeader: !!header && header.contains(btn),
+    count: document.getElementById('cards-count').textContent.replace(/\s+/g, ' ').trim(),
+    legacySection: !!document.getElementById('approval-legacy-section'),
+    legacyList: !!document.getElementById('approval-list-container'),
+    legacyTitle: document.body.textContent.includes('決裁申請'),
+  };
+});
+check(
+  '簡易承認のメイン部にはタイトルバーがあり（h2「簡易承認カード」＋件数）、「カードを作る」はそのバーの右端。メールのバーと同一の背景・枠・角丸・余白・文字寸法',
+  head.headerText.includes('簡易承認カード') &&
+    head.headerText.includes('カードを作る') &&
+    head.btnInHeader &&
+    head.headerBg === head.mailBg &&
+    head.headerBorder === head.mailBorder &&
+    head.headerBorder.startsWith('2px solid') &&
+    head.headerRadius === head.mailRadius &&
+    head.headerPad === head.mailPad &&
+    head.h2Size === head.mailSize &&
+    Number(head.h2Weight) >= 700 &&
+    head.h2Weight === head.mailWeight &&
+    head.headerH >= head.h2H + 24 &&
+    head.headerH <= head.h2H + 48 &&
+    Math.abs(head.btnInsetDiff) <= 1 &&
+    head.btnH > 0 &&
+    head.btnH <= head.headerH,
+  head
+);
+check('旧決裁申請 UI（#approval-legacy-section・#approval-list-container・「決裁申請」見出し）は撤廃され、簡易承認カードだけが描画される', !head.legacySection && !head.legacyList && !head.legacyTitle, head);
+
 // ---- 1. 作成（承認カード・全員対象）----
 const made = await createCard(CREATOR, { type: 'APPROVAL', title: TITLE, body: '運動場使用の承認申請', all: true });
 const modalClosed = await CREATOR.evaluate(() => document.getElementById('card-create-modal').classList.contains('hidden'));
@@ -317,6 +447,14 @@ check('作成後にモーダルが閉じる', modalClosed);
 const after = await snap(CREATOR);
 const newId = after.rows.find((id) => !before.rows.includes(id));
 check('作成で一覧に1件増える', after.count === before.count + 1 && !!newId, { before: before.count, after: after.count });
+
+// タイトルバーの件数表示は一覧の実際件数へ追従する（全件数／未回答件数）
+const countText = await CREATOR.evaluate(() => document.getElementById('cards-count').textContent.replace(/\s+/g, ' ').trim());
+check(
+  'タイトルバーの件数表示は作成で「全N件 / 未回答N件」へ実測追従する',
+  countText === `全${after.count}件 / 未回答${after.pending}件`,
+  { countText, count: after.count, pending: after.pending }
+);
 
 const rowA = await rowFor(CREATOR, TITLE);
 check('起案者も対象に自動加入するので自分の起案行は未回答マーカ＋回答数0', rowA && rowA.includes('未回答') && /\b0\//.test(rowA), rowA);
@@ -391,6 +529,66 @@ check(
   form
 );
 await CREATOR.evaluate(() => document.querySelector('#card-create-modal .modal-close').click());
+
+// ---- 3b. 送信対象の個別チェック（実マウスクリックで押下でき、押下は保持される）----
+const IND = 'UI検証個別 ' + ts;
+// 3ページ目は実ログインするので、シードされた在籍者（`usr_<ts>` 以外の id＝`scripts/seed.js` の password123 で入れない者）から
+// 起案者（users.b）と回答者（users.a）を除いた者を選ぶ。過去の UI スイートで作られたアカウントは名簿に混じるが選まない。
+const allowedTargets = users.rows.filter((r) => !String(r.id).startsWith('usr_') && r.id !== users.b.id && r.id !== users.a.id).map((r) => r.id);
+const madeInd = await createCard(CREATOR, { type: 'APPROVAL', title: IND, body: '個別対象の承認検証', picks: true, allowedIds: allowedTargets });
+const pickedIds = madeInd.picked.map((id) => id.replace('card-target-', ''));
+check(
+  '個別チェックは実マウスクリックで押下され、全員に送るを外すと個別選択が使える（押下は保持される）',
+  madeInd.targetState.total > 2 &&
+    madeInd.picked.length === 2 &&
+    madeInd.pickedMissing.length === 0 &&
+    madeInd.targetState.allChecked === false &&
+    madeInd.targetState.checkedCount === 2 &&
+    madeInd.targetState.disabledCount === 0 &&
+    madeInd.targetState.checkedIds.length === 2,
+  { total: madeInd.targetState.total, checkedCount: madeInd.targetState.checkedCount, disabledCount: madeInd.targetState.disabledCount, picked: madeInd.picked }
+);
+const rowInd = await rowFor(CREATOR, IND);
+const afterInd = await snap(CREATOR);
+const indId = afterInd.rows.find((id) => !after.rows.includes(id));
+const indTargets = await users.db.query('SELECT user_id FROM simple_card_targets WHERE card_id = $1', [indId]);
+const fIndCreator = await filterBy(CREATOR, 'MY_PENDING');
+check(
+  '個別選択だけのカードは対象が選んだ 2 名だけ（DB の target 行は選んだ id と一致、行は 0/2、起案者は対象外で自分の未回答には出ない）',
+  !!indId &&
+    indTargets.rows.length === 2 &&
+    pickedIds.every((pid) => indTargets.rows.some((r) => String(r.user_id) === String(pid))) &&
+    !!rowInd &&
+    rowInd.includes('0/2') &&
+    !fIndCreator.texts.some((t) => t.includes(IND)),
+  { n: indTargets.rows.length, pickedIds, rowInd, rows: fIndCreator.rows }
+);
+// 選ばれた相手（1名目の対象者）の実ページで「自分が未回答」に出ることを実測する（3ページ目は共有 localStorage を使わない）
+const targetUser = (await users.db.query('SELECT staff_code FROM users WHERE id = $1', [pickedIds[0]])).rows[0];
+const pageC = await login(browser, targetUser.staff_code);
+const ids = { creator: await who(CREATOR), resp: await who(RESP), target: await who(pageC) };
+check(
+  '3ページの state は各自のログインユーザー（ブラウザコンテキスト共有の localStorage に流されない）',
+  ids.creator === users.b.id && ids.resp === users.a.id && ids.target === pickedIds[0],
+  { ...ids, want: { creator: users.b.id, resp: users.a.id, target: pickedIds[0] } }
+);
+await openApprovalTab(pageC);
+await sleep(900);
+const fIndTarget = await filterBy(pageC, 'MY_PENDING');
+const allIndTarget = await filterBy(pageC, 'ALL');
+const sysRows = await pageC.evaluate(async (t) => {
+  const r = await fetch('/api/approvals/cards', { headers: { Authorization: 'Bearer ' + window.__cardsSnap().token } });
+  const j = await r.json();
+  return (j.cards || []).filter((c) => c.title.includes(t)).map((c) => ({ creator_id: c.creator_id, creator_name: c.creator_name, can_respond: c.can_respond, accept_state: c.accept_state, target_count: c.target_count, response_count: c.response_count, is_creator: c.is_creator }));
+}, IND);
+console.log('  target page API rows for IND:', JSON.stringify(sysRows));
+check(
+  '個別に選ばれた相手（1名目の対象者）の未回答に出る（選ばれていない者は対象外）',
+  fIndTarget.texts.some((t) => t.includes(IND)) && sysRows.length === 1 && sysRows[0].can_respond === true && sysRows[0].is_creator === false,
+  { staff: targetUser.staff_code, myPending: fIndTarget.texts, all: allIndTarget.texts, sysRows }
+);
+await pageC.close();
+await filterBy(CREATOR, 'ALL');
 
 // ---- 4. フィルタ ----
 const fA = await filterBy(CREATOR, 'APPROVAL');
@@ -518,7 +716,7 @@ check('記述式アンケートは選択ボタンが無く「送る」が無効'
 await sendResponse(CREATOR, '記述の回答');
 await sleep(1200);
 const dSurveyD2 = await detailState(CREATOR);
-check('記述式アンケートはコメントだけで回答できる', !dSurveyD2.formVisible && dSurveyD2.responses.some((r) => r.includes(users.a.name) && r.includes('記述の回答')), dSurveyD2.responses);
+check('記述式アンケートはコメントだけで回答できる', !dSurveyD2.formVisible && dSurveyD2.responses.some((r) => r.includes(users.b.name) && r.includes('記述の回答')), dSurveyD2.responses);
 
 const SURVEY = 'UI検証アンケート ' + ts;
 await createCard(CREATOR, { type: 'SURVEY', title: SURVEY, body: '任意アンケート', options: 'はい\nいいえ', all: true });
@@ -538,7 +736,7 @@ check('選択肢式アンケートは選択肢ラベルで選べる', pickOption
 await sendResponse(CREATOR, '');
 await sleep(1400);
 const dSurvey2 = await detailState(CREATOR);
-check('選択肢式アンケートはボタンだけで回答できる', !dSurvey2.formVisible && dSurvey2.responses.some((r) => r.includes(users.a.name) && r.includes('はい')), dSurvey2.responses);
+check('選択肢式アンケートはボタンだけで回答できる', !dSurvey2.formVisible && dSurvey2.responses.some((r) => r.includes(users.b.name) && r.includes('はい')), dSurvey2.responses);
 
 // ---- 10. 出欠（参加／欠席のボタン語）----
 const ATT = 'UI検証出欠 ' + ts;
@@ -574,6 +772,124 @@ check('期限経過のカードは回答フォームが出ず期限切れ表示'
 const evCreatedB = await evOf(pageB, 'card:created');
 check('B に card:created が届く（新カードの通知）', evCreatedB.length >= 1, { n: evCreatedB.length });
 
+// ---- 13. 処理済み（回答後に自分の一覧から隠す／「処理済み」で復元表示／他人の一覧は影響しない）----
+const DISM = 'UI検証処理済み ' + ts;
+await createCard(CREATOR, { type: 'APPROVAL', title: DISM, body: '処理済み検証', all: true });
+const afterDism = await snap(CREATOR);
+const dismId = afterDism.rows.find((id) => !afterExp.rows.includes(id));
+await filterBy(RESP, 'ALL');
+const dismBefore = await snap(RESP);
+
+// 13a. 未回答の自分は「処理済み」ボタンが出ない（回答後に押せる）
+await clickRow(RESP, dismId);
+await sleep(1100);
+const dDism0 = await detailState(RESP);
+check('未回答の自分は「処理済み」ボタンが出ない（回答後に押せる）', !!dismId && dDism0.open && dDism0.dismissHidden, { dDism0, dismId });
+
+// 13b. 回答後は詳細フッターに「処理済み」ボタン、押下で自分の一覧から行が消え件数バーも 1 減る
+await pickChoice(RESP, '承認');
+await sendResponse(RESP, '処理済み検証');
+await sleep(1400);
+const dDism1 = await detailState(RESP);
+check('回答後の詳細フッターに「処理済み」ボタン（未回答の自分は押せない）', !dDism1.dismissHidden && dDism1.dismissText === '処理済み（一覧から隠す）', { resp: dDism1.dismissText });
+
+// 13c. 起案者は未回答でも処理済みできる（自分の一覧から行が消える。相手の一覧は影響しない）。戻すで行が戻る
+await clearToasts(CREATOR);
+await filterBy(CREATOR, 'ALL');
+const creatorBefore = await snap(CREATOR);
+await clickRow(CREATOR, dismId);
+await sleep(1100);
+const dDismC = await detailState(CREATOR);
+await clickDismiss(CREATOR);
+await sleep(1500);
+const creatorAfter = await snap(CREATOR);
+const rowRespDism = await rowFor(RESP, DISM);
+const barCreatorAfter = await countBar(CREATOR);
+check(
+  '未回答の起案者も処理済みできる（自分の行が消え件数バーも 1 減る）。対象者（回答済み）の一覧へ行が残る',
+  !dDismC.dismissHidden &&
+    dDismC.dismissText === '処理済み（一覧から隠す）' &&
+    creatorAfter.count === creatorBefore.count - 1 &&
+    (await rowFor(CREATOR, DISM)) === null &&
+    rowRespDism !== null &&
+    barCreatorAfter === `全${creatorAfter.count}件 / 未回答${creatorAfter.pending}件`,
+  { creatorBar: barCreatorAfter, respRow: rowRespDism, before: creatorBefore.count, after: creatorAfter.count }
+);
+await clickDismiss(CREATOR);   // 処理済みから戻す（詳細は開いたまま）
+await sleep(1200);
+const creatorRestored = await snap(CREATOR);
+check('起案者の「処理済みから戻す」で自分の行が戻り件数バーも元へ戻る', (await rowFor(CREATOR, DISM)) !== null && creatorRestored.count === creatorBefore.count, { count: creatorRestored.count, before: creatorBefore.count });
+
+// 13d. 対象者（回答済み）が処理済み → 自分の一覧から行が消え件数バーも 1 減る。他人（起案者）はそのまま
+await clearToasts(RESP);
+await clickDismiss(RESP);
+await sleep(1500);
+const dismAfter = await snap(RESP);
+const barResp = await countBar(RESP);
+const barCreator = await countBar(CREATOR);
+const rowCreatorDism = await rowFor(CREATOR, DISM);
+const toastDis = (await toastTexts(RESP))[0];
+check(
+  '処理済みで自分の一覧から行が消え件数バーも 1 減る（全N件→全N-1件）。他人（起案者）の行・件数バーはそのまま＝処理済みは個人マーク',
+  dismAfter.count === dismBefore.count - 1 &&
+    (await rowFor(RESP, DISM)) === null &&
+    barResp === `全${dismAfter.count}件 / 未回答${dismAfter.pending}件` &&
+    rowCreatorDism !== null &&
+    barCreator === `全${afterDism.count}件 / 未回答${afterDism.pending}件` &&
+    toastDis.includes('処理済みとして自分の一覧から隠しました'),
+  { respBar: barResp, creatorBar: barCreator, toast: toastDis, before: dismBefore.count, after: dismAfter.count }
+);
+
+// 13c. 「処理済み」フィルタに行が復元表示され件数バーも一致、詳細のボタンは「処理済みから戻す」
+const fDism = await filterBy(RESP, 'DISMISSED');
+const barDism = await countBar(RESP);
+await clickRow(RESP, dismId);
+await sleep(1100);
+const dDism2 = await detailState(RESP);
+check(
+  '「処理済み」フィルタに行が復元表示され件数バーも一致（全N件 / 処理済み1件）、詳細のボタンは「処理済みから戻す」',
+  fDism.filter === 'DISMISSED' &&
+    fDism.rows === 1 &&
+    barDism === `全${dismAfter.count}件 / 処理済み1件` &&
+    fDism.texts.some((t) => t.includes(DISM)) &&
+    dDism2.dismissText === '処理済みから戻す',
+  { barDism, dismissText: dDism2.dismissText, rows: fDism.rows }
+);
+
+// 13d. 「処理済みから戻す」で行が自分の一覧へ戻り、件数バーも処理済み前へ戻る
+await clearToasts(RESP);
+await clickDismiss(RESP);
+await sleep(1500);
+const fAllBack = await filterBy(RESP, 'ALL');
+const barBack = await countBar(RESP);
+const snapBack = await snap(RESP);
+check(
+  '「処理済みから戻す」で行が自分の一覧へ戻り件数バーも処理済み前へ戻る（トースト「処理済みを取り消し、一覧へ戻しました」）',
+  fAllBack.rows === dismBefore.count &&
+    fAllBack.texts.some((t) => t.includes(DISM)) &&
+    barBack === `全${snapBack.count}件 / 未回答${snapBack.pending}件` &&
+    (await toastTexts(RESP))[0].includes('処理済みを取り消し、一覧へ戻しました'),
+  { rows: fAllBack.rows, before: dismBefore.count, bar: barBack }
+);
+
+// ---- 14. Socket card:dismissed は本人のパーソナルルームだけに届く（他人の処理済みは届かない＝個人マーク）----
+const meResp = await who(RESP);
+const meCreator = await who(CREATOR);
+const evDisResp = await evOf(RESP, 'card:dismissed');
+const evDisCreator = await evOf(CREATOR, 'card:dismissed');
+const respSelfOnly = evDisResp.every((e) => e.d.user_id === meResp);
+const creatorSelfOnly = evDisCreator.every((e) => e.d.user_id === meCreator);
+check(
+  'Socket card:dismissed は本人の部屋だけに届く（ RESP 届く user_id は RESP のみ、起案者に届く user_id は起案者のみ＝個人マーク）。起案者は RESP の処理済みを受け取らない',
+  evDisResp.length >= 2 &&
+    evDisResp[0].d.card_id === dismId &&
+    respSelfOnly &&
+    creatorSelfOnly &&
+    evDisCreator.length >= 2 &&
+    evDisCreator[0].d.card_id === dismId,
+  { respEvents: evDisResp.length, creatorEvents: evDisCreator.length, meResp, meCreator, respSelfOnly, creatorSelfOnly }
+);
+
 console.log('='.repeat(60));
 console.log(failures.length === 0 ? 'ALL UI CHECKS PASSED' : failures.length + ' 件の失敗');
 failures.forEach((f) => console.log('  FAIL: ' + f));
@@ -581,6 +897,13 @@ failures.forEach((f) => console.log('  FAIL: ' + f));
 await browser.close();
 await users.db.query("DELETE FROM simple_cards WHERE title LIKE 'UI検証%' AND created_at >= now() - interval '10 minutes'");
 await users.db.query("DELETE FROM chat_channels WHERE card_id IS NOT NULL AND name LIKE '%UI検証%'");
+// 後片付け（このスイートが作った処理済みマークを消し、共有 DB の残を 0 にする。simple_cards の CASCADE でも消える）
+await users.db.query('DELETE FROM simple_card_dismissals WHERE user_id = $1 OR user_id = $2', [users.a.id, users.b.id]);
+const dismLeft = await users.db.query(
+  'SELECT COUNT(*)::int AS n FROM simple_card_dismissals WHERE user_id = $1 OR user_id = $2',
+  [users.a.id, users.b.id]
+);
+check('後片付けでこのスイートの処理済みマークは DB に残らない（残0）', dismLeft.rows[0].n === 0, dismLeft.rows[0]);
 await users.db.end();
 process.exitCode = failures.length > 0 ? 1 : 0;
 

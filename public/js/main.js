@@ -15,7 +15,6 @@ import { initBulletinModule, loadBulletins, isFullMode, syncUnreadButtonToState 
 import { initChatModule, loadChannels, loadMessages } from './modules/chat.module.js';
 import { initFacilityModule, loadReservations } from './modules/facility.module.js';
 import { initScheduleModule, loadSchedules } from './modules/schedule.module.js';
-import { initApprovalModule, loadApprovals } from './modules/approval.module.js';
 import { initApprovalCardsModule, loadApprovalCards } from './modules/cards.module.js';
 import { initMailModule, loadMailData } from './modules/mail.module.js';
 import { initAbsenceModule, loadAbsenceSummary } from './modules/absence.module.js';
@@ -57,7 +56,6 @@ export async function loadActiveTabData(tabName = state.currentTab) {
       await loadSchedules();
       break;
     case 'approval':
-      await loadApprovals();
       await loadApprovalCards();
       break;
     case 'exam':
@@ -1175,7 +1173,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   await initChatModule();
   await initFacilityModule();
   await initScheduleModule();
-  await initApprovalModule();
   initApprovalCardsModule();
   await initMailModule();
   await initAbsenceModule();

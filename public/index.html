@@ -315,18 +315,21 @@
         <!-- Schedule View -->
         <div id="view-schedule" class="tab-view hidden space-y-4"></div>
 
-        <!-- Approval View (職員室向け簡易承認カード + 旧決裁申請) -->
+        <!-- Approval View (職員室向け簡易承認カード。旧決裁申請は簡易承認へ吸収され撤廃済み) -->
         <div id="view-approval" class="tab-view hidden space-y-4">
           <!-- 簡易承認カード（承認・確認・出欠・アンケート） -->
           <section id="cards-section" class="space-y-3">
-            <div class="flex items-center justify-between gap-2">
-              <h3 class="font-bold text-sm text-main flex items-center gap-2">
+            <!-- ★ ヘッダータイトルバー（施設予約・メール・職員掲示板と同一の形: bg-surface-strong p-3 rounded-xl border border-divider + h2 text-base font-bold）。件数はタイトルの右（#cards-count）、作成ボタンはバーの右端 -->
+            <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-surface-strong p-3 rounded-xl border border-divider">
+              <h2 class="text-base font-bold text-main flex items-center gap-2 shrink-0">
                 <i data-lucide="check-square" class="w-4 h-4 text-warning"></i> 簡易承認カード
                 <span id="cards-count" class="text-xs text-muted font-mono">0件</span>
-              </h3>
-              <button id="card-create-btn" type="button" title="新しいカードを作る" class="btn-primary py-1.5 px-3 text-xs font-bold flex items-center gap-1.5">
-                <i data-lucide="plus-circle" class="w-4 h-4"></i> カードを作る
-              </button>
+              </h2>
+              <div class="flex items-center gap-2 w-full sm:w-auto justify-end flex-wrap">
+                <button id="card-create-btn" type="button" title="新しいカードを作る" class="btn-primary py-1.5 px-3 text-xs font-bold flex items-center gap-1.5">
+                  <i data-lucide="plus-circle" class="w-4 h-4"></i> カードを作る
+                </button>
+              </div>
             </div>
 
             <div id="cards-filter-bar" class="flex flex-wrap items-center gap-2 text-xs">
@@ -337,13 +340,11 @@
               <button data-card-filter="SURVEY" class="card-filter-btn px-3 py-1.5 rounded-lg border font-semibold bg-surface-strong text-muted border-divider hover-text-main" type="button">アンケート</button>
               <button data-card-filter="MY_PENDING" class="card-filter-btn px-3 py-1.5 rounded-lg border font-semibold bg-surface-strong text-muted border-divider hover-text-main" type="button">自分が未回答</button>
               <button data-card-filter="MY_CREATED" class="card-filter-btn px-3 py-1.5 rounded-lg border font-semibold bg-surface-strong text-muted border-divider hover-text-main" type="button">自分の起案</button>
+              <button data-card-filter="DISMISSED" class="card-filter-btn px-3 py-1.5 rounded-lg border font-semibold bg-surface-strong text-muted border-divider hover-text-main" type="button">処理済み</button>
             </div>
 
             <div id="cards-list" class="dash-news-list"></div>
           </section>
-
-          <!-- 旧決裁申請（購入・経費申請）は下段へ退避 -->
-          <section id="approval-legacy-section" class="space-y-3"></section>
         </div>
 
         <!-- Exam View -->
@@ -1145,6 +1146,10 @@
         <div class="modal-footer">
           <button id="card-open-chat-btn" type="button" title="カードの専用チャットを開く" class="btn-secondary px-4 py-2 text-xs rounded bg-surface text-soft hover-surface-strong flex items-center gap-1.5">
             <i data-lucide="messages-square" class="w-4 h-4"></i> チャットを開く
+          </button>
+          <!-- ★ 処理済み（自分の一覧からこのカードを隠す）。回答確定後・受付終了後だけ押せる。処理済みのカードを開いた時は「処理済みから戻す」へ -->
+          <button id="card-dismiss-btn" type="button" title="自分の一覧からこのカードを隠す（処理済み）" class="btn-secondary px-4 py-2 text-xs rounded bg-surface text-soft hover-surface-strong flex items-center gap-1.5 hidden">
+            <i data-lucide="archive" class="w-4 h-4"></i> <span id="card-dismiss-label">処理済み（一覧から隠す）</span>
           </button>
           <button type="button" class="modal-close btn-secondary px-4 py-2 text-xs rounded bg-surface text-soft hover-surface-strong">閉じる</button>
         </div>

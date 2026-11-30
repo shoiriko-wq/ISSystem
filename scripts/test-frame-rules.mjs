@@ -13,10 +13,10 @@
  *  R4. クリックできるカード (.card--framed:not(.card--static)) は枠線＋ホバーリングを維持する。
  *      ダッシュボード 4セクションの記事カード (各リスト直下の項目) も同一の
  *      ホバーリング＋浮き上がりを持つ（セクションカード自体は面なので反応しない）。
- *  R4b. ダッシュボード上段の3カード（労い・年休等・出張・要対応タスク）は .card--static の
+ *  R4b. ダッシュボード上段の3カード（労い・年休等・出張・簡易承認）は .card--static の
  *      「面」＝カード自体はクリックできない。指カーソル・ホバーリング・浮き上がり・影強調を
  *      付けない（ユーザーを誤認させない）。カード内の role="button" 人数タイルと
- *      「承認依頼一覧へ」ボタンはクリック可能なので指カーソル＋ホバーリングを維持する。
+ *      簡易承認カードの見出し右端ボタンはクリック可能なので指カーソル＋ホバーリングを維持する。
  *  R5. サイドバーのホバーリング（outline + offset + スライド）がスクロールコンテナの端で
  *      見切れない余白がある。
  *  R6. 狭幅モード（アイコンのみ）でアイコンがサイドバー箱から見切れない。
@@ -95,10 +95,10 @@ const sections = await page.evaluate(() => window.TestApi.sectionCards().map((el
     shadow: cs.boxShadow
   };
 }));
-check('dashboard section cards exist (優先・重要連絡 / ニュース / 施設予約 / 行事予定)',
-  sections.length === 4, sections.map((c) => c.title).join(' / '));
+check('dashboard section cards exist (優先・重要連絡 / ニュース / 未読メール / 施設予約 / 行事予定)',
+  sections.length === 5, sections.map((c) => c.title).join(' / '));
 check('section cards draw the unified 2px frame (solid, opaque, no shadow)',
-  sections.length === 4 && sections.every((c) => c.widths.every((w) => px(w) === FRAME_W) &&
+  sections.length === 5 && sections.every((c) => c.widths.every((w) => px(w) === FRAME_W) &&
     c.style === 'solid' && !transparent(c.color) && c.shadow === 'none'),
   sections.map((c) => `${c.title.slice(0, 8)}=${c.widths.join('/')}/${c.style}/${c.shadow === 'none' ? 'no-shadow' : 'shadow'}`).join(' '));
 
@@ -298,7 +298,7 @@ check('interactive card (.card--framed, not face card) keeps frame + pointer + h
   px(framedHover.top) > 0 && framedHover.outline === 'solid' && framedHover.cursor === 'pointer',
   `border=${framedHover.top} outline=${framedHover.outline} cursor=${framedHover.cursor}`);
 
-// ---- R4b: ダッシュボード上段3カード（労い・年休等・出張・要対応タスク）は「面」＝クリック誘導なし ----
+// ---- R4b: ダッシュボード上段3カード（労い・年休等・出張・簡易承認）は「面」＝クリック誘導なし ----
 const staticCardsRest = await page.evaluate(() => [...document.querySelectorAll('#view-dashboard .card--framed.card--static')]
   .map((el) => {
     const cs = getComputedStyle(el);
@@ -308,13 +308,13 @@ const staticCardsRest = await page.evaluate(() => [...document.querySelectorAll(
       clickableSelf: el.tagName === 'BUTTON' || el.tagName === 'A' || el.getAttribute('role') === 'button'
     };
   }));
-check('上段3カード（労い・年休等・出張・要対応タスク）は card--static の面：指カーソルなし・影なし・2px枠は維持',
+check('上段3カード（労い・年休等・出張・簡易承認）は card--static の面：指カーソルなし・影なし・2px枠は維持',
   staticCardsRest.length === 3 && staticCardsRest.every((c) => !c.clickableSelf && c.cursor === 'default' &&
     px(c.top) === FRAME_W && c.shadow === 'none'),
   staticCardsRest.map((c) => `${c.title} cursor=${c.cursor} border=${c.top} shadow=${c.shadow === 'none' ? 'no-shadow' : c.shadow}`).join(' | '));
 
 // ホバーしてもカード自体はリング・浮き上がり・影強調で反応しない（見出し部分でホバリングする）
-const staticHoverSelectors = ['#dash-greeting', '#view-dashboard .card--framed.card--static:nth-of-type(2) .font-bold', '#dash-unread-bulletins'];
+const staticHoverSelectors = ['#dash-greeting', '#view-dashboard .card--framed.card--static:nth-of-type(2) .font-bold', '#dash-pending-approvals'];
 const staticCardHovers = [];
 for (const sel of staticHoverSelectors) {
   const el = await page.$(sel);
@@ -380,7 +380,7 @@ check('「承認依頼一覧へ」ボタンは指カーソルを維持する', a
 // ---- R4c: ダッシュボード見出しは「アイコン→タイトル」（全セクション同一の作法） ----
 // 他タブ（掲示板・施設・メール・スケジュール・座席表・考査…）とダッシュボードの4セクションは
 // h3.font-bold.text-sm.text-main.flex.items-center.gap-2 の先頭に w-4 h-4 アイコンを置く。
-// 「年休等・出張」と「要対応タスク」は従来 justify-between でアイコンを右端へ置き、タイトルが先だった
+// 「年休等・出張」と「簡易承認」は従来 justify-between でアイコンを右端へ置き、タイトルが先だった
 // （見出しが左揃えで揃わず、アイコン位置が他のセクションとずれていた）。
 const headingOrder = await page.evaluate(() => [...document.querySelectorAll('#view-dashboard h3')]
   .map((h) => {
@@ -400,7 +400,7 @@ const headingOrder = await page.evaluate(() => [...document.querySelectorAll('#v
     };
   }));
 check('ダッシュボード見出しはアイコンが先・タイトルが後（w-4=26.25px アイコン・gap 8.75px・見出しの左端にアイコン）',
-  headingOrder.length === 6 && headingOrder.every((h) => h.iconFirst && h.display === 'flex' && h.align === 'center' &&
+  headingOrder.length === 7 && headingOrder.every((h) => h.iconFirst && h.display === 'flex' && h.align === 'center' &&
     Math.abs(h.iconW - 26.25) < 0.6 && Math.abs(h.iconH - 26.25) < 0.6 && Math.abs(h.gap - 8.75) < 0.6 && h.iconInset >= 0 &&
     h.title.length > 0),
   headingOrder.map((h) => `${h.title} iconFirst=${h.iconFirst} icon=${h.iconW}x${h.iconH} inset=${h.iconInset} gap=${h.gap}`).join(' | '));

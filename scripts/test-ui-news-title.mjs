@@ -389,6 +389,14 @@ check('一覧の gap は本日の連絡と同一（13.125px＝0.75rem）',
   !!cardData && cardData.containerGap === cardData.blGap && cardData.containerGapPx === 13.125,
   { newsGap: cardData?.containerGap, bulletinsGap: cardData?.blGap, px: cardData?.containerGapPx });
 
+// トーストコンテナ（z-40・pointer-events:auto）がニュースカードを覆って実マウスホバーを吸うことがある（実行環境でトーストが出る）。
+// ホバー前に既存トーストを消し、コンテナを pointer-events:none へ変える（トーストの可視性はそのまま＝UI十条9 の検証には影響しない）
+await page.evaluate(() => {
+  const c = document.querySelector('#toast-container');
+  if (c) c.style.pointerEvents = 'none';
+  document.querySelectorAll('#toast-container .toast').forEach((t) => t.remove());
+});
+
 // カード本体だけホバーリングを描く（中のリンクは二重リングを出さない＝UI十条5）
 const newsCardEl = await page.evaluateHandle((u) => [...document.querySelectorAll('#dash-news-summary > div.news-link-card')]
   .find((c) => c.querySelector('a.news-link-card__title')?.href === u), CANONICAL_URL);

@@ -2,16 +2,18 @@
  * ISSystem 職員室向け簡易承認カード Module
  * 承認・確認・出欠・アンケートの4種のカードを職員室で扱う。
  * 一覧（自分に関係するカードだけ）、作成、回答（意思表示＋一言コメント）、
- * 未回答者一覧（起案者だけが見られる）、専用チャットスレッド（「チャットを開く」で初めて生成）。
+ * 未回答者一覧（起案者だけが見られる）、専用チャットスレッド（「チャットを開く」で初めて生成）、
+ * 処理済み（自分の一覧からこのカードを隠す。回答確定後・受付終了後だけ。「処理済み」フィルタで確認と復元）。
  * 回答は1回きり（サーバー側 UNIQUE(card_id,user_id) と期限経過後 409 で守られる）。
  */
 
-import { apiGet, apiPost } from '../api.js';
+import { apiGet, apiPost, apiDelete } from '../api.js';
 import { state } from '../state.js';
 import { escapeHTML, formatDate, refreshLucideIcons, showToast, openModal, closeModal, userAvatarHtml } from '../ui-helpers.js';
 import { socketClient } from '../socket.js';
 import { switchTab } from '../main.js';
 import { loadChannels, selectChannel } from './chat.module.js';
+import { loadApprovalSummary } from './dashboard.module.js';
 
 /** カード種別の語（サーバーのホワイトリスト CARD_TYPES と同じ） */
 const TYPE_LABEL = { APPROVAL: '承認', ACKNOWLEDGE: '確認', ATTENDANCE: '出欠', SURVEY: 'アンケート' };
@@ -46,6 +48,8 @@ function answerLabel(card, resp) {
 }
 
 let cardsCache = [];
+let dismissedCache = [];   // 自分が処理済みマークしたカード（「処理済み」フィルタ専用。既定の一覧・件数からは出ない）
+let dismissHintShown = false;  // 処理済みの意味（カード本体は消えない）を一度だけ教える
 let currentFilter = 'ALL';
 let currentCardId = null;   // 詳細モーダルで開いているカード
 let selectedChoice = null;
@@ -59,18 +63,19 @@ function pendingCount() {
   return cardsCache.filter((c) => c.can_respond).length;
 }
 
-/** フィルタ適用（すべて / 種別 / 自分が未回答 / 自分の起案） */
+/** フィルタ適用（すべて / 種別 / 自分が未回答 / 自分の起案 / 処理済み） */
 function filteredCards() {
   if (currentFilter === 'MY_PENDING') return cardsCache.filter((c) => c.can_respond);
   if (currentFilter === 'MY_CREATED') return cardsCache.filter((c) => c.is_creator);
+  if (currentFilter === 'DISMISSED') return dismissedCache;
   if (currentFilter === 'ALL') return cardsCache;
   return cardsCache.filter((c) => c.card_type === currentFilter);
 }
 
 /** カード1行（種別バッヂ→タイトル14px太字→自分の状態→起案者→回答数→期限） */
 function cardRowHtml(c) {
-  const stateText = c.my_response ? answerLabel(c, c.my_response) : '未回答';
-  const stateClass = c.my_response ? 'text-success' : (c.can_respond ? 'text-warning' : 'text-muted');
+  const stateText = c.is_dismissed ? '処理済み' : (c.my_response ? answerLabel(c, c.my_response) : '未回答');
+  const stateClass = c.is_dismissed ? 'text-muted' : (c.my_response ? 'text-success' : (c.can_respond ? 'text-warning' : 'text-muted'));
   const due = c.due_at ? formatDate(c.due_at, false) : '無期限';
   return `
     <div class="card card--framed" role="button" tabindex="0" data-card-id="${c.id}" title="${escapeHTML(c.title)}">
@@ -92,7 +97,11 @@ function renderCardList() {
   const listEl = document.getElementById('cards-list');
   const countEl = document.getElementById('cards-count');
   if (!listEl) return;
-  if (countEl) countEl.textContent = `全${cardsCache.length}件 / 未回答${pendingCount()}件`;
+  // 「処理済み」フィルタ時は件数バーの右側を処理済み件数へ切り替える（隠した件数が見える）
+  if (countEl)
+    countEl.textContent = currentFilter === 'DISMISSED'
+      ? `全${cardsCache.length}件 / 処理済み${dismissedCache.length}件`
+      : `全${cardsCache.length}件 / 未回答${pendingCount()}件`;
 
   const list = filteredCards();
   if (list.length === 0) {
@@ -134,6 +143,28 @@ export async function loadApprovalCards() {
     cardsCache = [];
     renderCardList();
     showToast('カード一覧を取得できませんでした', 'error');
+  }
+}
+
+/**
+ * 処理済みカード一覧のロード（GET /api/approvals/cards?include_dismissed=true）
+ * ★ 既定の一覧（cardsCache）とダッシュボードの3件数はサーバー側で処理済み行が除外されている。
+ *   この関数は「処理済み」フィルタ専用（`is_dismissed` の行だけ）
+ */
+export async function loadDismissedCards() {
+  try {
+    const res = await apiGet('/approvals/cards', { include_dismissed: 'true' });
+    dismissedCache = (res.cards || [])
+      .filter((c) => c.is_dismissed)
+      .map((c) => ({
+        ...c,
+        response_count: Number(c.response_count) || 0,
+        target_count: Number(c.target_count) || 0,
+      }));
+    if (currentFilter === 'DISMISSED') renderCardList();
+  } catch (e) {
+    console.warn('[Cards] 処理済み一覧取得失敗:', e.message);
+    showToast('処理済みカードを取得できませんでした', 'error');
   }
 }
 
@@ -254,6 +285,9 @@ export async function openCardDetail(cardId) {
   const responsesEl = document.getElementById('card-responses');
   if (responsesEl) responsesEl.innerHTML = responsesHtml(card);
 
+  // 処理済みボタン（回答確定後・受付終了後だけ押せる。処理済みのカードを開いた時は「処理済みから戻す」）
+  renderDismissButton(card);
+
   // 未回答者一覧は起案者だけが見られる
   const unansEl = document.getElementById('card-unanswered');
   if (unansEl) {
@@ -273,6 +307,59 @@ export async function openCardDetail(cardId) {
 
   openModal('card-detail-modal');
   refreshLucideIcons();
+}
+
+/**
+ * 処理済みボタンの描画（詳細モーダルのフッター）
+ * - 未処理で `can_dismiss`（自分の回答が確定したか受付終了した者）→「処理済み（一覧から隠す）」
+ * - 処理済み →「処理済みから戻す」（一覧へ戻す）
+ * - 未回答で受付中・起案者でも対象でもない者 → 隠す（ボタンは `hidden`）
+ * @param {Object} card
+ */
+function renderDismissButton(card) {
+  const btn = document.getElementById('card-dismiss-btn');
+  if (!btn) return;
+  const show = Boolean(card.is_dismissed || card.can_dismiss);
+  btn.classList.toggle('hidden', !show);
+  const icon = card.is_dismissed ? 'rotate-ccw' : 'archive';
+  const label = card.is_dismissed ? '処理済みから戻す' : '処理済み（一覧から隠す）';
+  btn.dataset.dismissed = card.is_dismissed ? 'true' : 'false';
+  btn.innerHTML = `<i data-lucide="${icon}" class="w-4 h-4"></i> <span id="card-dismiss-label">${label}</span>`;
+}
+
+/**
+ * 処理済みの切替（POST/DELETE /api/approvals/cards/:id/dismiss）
+ * ★ 処理済みは自分専用（自分の一覧とダッシュボードの3件数から隠れる）。カード本体・回答・専用チャットは消えない
+ */
+async function toggleDismiss() {
+  if (!currentCardId) return;
+  const wasDismissed = Boolean(currentCard?.is_dismissed);
+  try {
+    if (wasDismissed) {
+      await apiDelete(`/approvals/cards/${currentCardId}/dismiss`);
+      if (currentCard) currentCard.is_dismissed = false;
+      showToast('処理済みを取り消し、一覧へ戻しました', 'success');
+    } else {
+      const res = await apiPost(`/approvals/cards/${currentCardId}/dismiss`, {});
+      if (currentCard) currentCard.is_dismissed = true;
+      if (!dismissHintShown) {
+        dismissHintShown = true;
+        showToast('処理済みとして自分の一覧から隠しました。カードは消えていません（「処理済み」フィルタで開ける）', 'success', () => {
+          const btn = document.querySelector('.card-filter-btn[data-card-filter="DISMISSED"]');
+          if (btn) btn.click();
+        });
+      } else {
+        showToast(res.reused ? 'すでに処理済みです' : '処理済みとして自分の一覧から隠しました', 'success');
+      }
+    }
+    // 一覧（処理済み行は除外される）、ダッシュボードの3件数、処理済みフィルタを再取得して追従する
+    await loadApprovalCards();
+    await loadApprovalSummary();
+    await loadDismissedCards();
+    renderDismissButton(currentCard || { is_dismissed: wasDismissed });
+  } catch (err) {
+    showToast(err.message || '処理済みマークを更新できませんでした', 'error');
+  }
 }
 
 /** 選択状態に応じて「送る」を有効化する（意思表示なしの送信はサーバーでも 400） */
@@ -297,7 +384,9 @@ async function openCreateModal() {
     try {
       const res = await apiGet('/users');
       const me = String(state.currentUser?.id || '');
-      targetUsers = (res.users || []).filter((u) => String(u.id) !== me);
+      // サーバー（simplecard.service）は送信対象を in籍者（`users.is_active = true`）だけ受け付ける。
+      // 名簿に退職・soft-disable のアカウントを並べると 400 になるので、名簿側で在籍者だけを出す。
+      targetUsers = (res.users || []).filter((u) => String(u.id) !== me && u.is_active !== false);
       targetLoaded = true;
       renderTargetList();
     } catch (e) {
@@ -318,18 +407,27 @@ function renderTargetList() {
       <span class="truncate">${escapeHTML(u.name)}</span>
     </label>`).join('');
   box.querySelectorAll('input[type=checkbox]').forEach((cb) => {
-    cb.addEventListener('change', syncTargetEnabled);
+    // 個別クリックは押下を保持する（syncTargetEnabled は押下不可の状態だけ反映する）
+    cb.addEventListener('change', () => syncTargetEnabled());
   });
   refreshLucideIcons();
 }
 
-function syncTargetEnabled() {
+/**
+ * 「全員に送る」に応じた個別チェックの状態
+ * - 全員ON: 全チェック＋押下不可
+ * - 全員OFF: 押下だけ可能へ戻す（個別の押下は保持する＝reset 時は全解除）
+ * @param {Object} [opts]
+ * @param {boolean} [opts.reset] - 全員に送るの切り替え時のみ true（全解除する）
+ */
+function syncTargetEnabled({ reset = false } = {}) {
   const all = Boolean(document.getElementById('card-target-all')?.checked);
   const box = document.getElementById('card-target-list');
   if (!box) return;
   box.querySelectorAll('input[type=checkbox]').forEach((cb) => {
     cb.disabled = all;
-    cb.checked = all;
+    if (all) cb.checked = true;
+    else if (reset) cb.checked = false;
   });
 }
 
@@ -423,15 +521,26 @@ function bindCardSocket() {
     const mine = String(card.creator_id) === String(state.currentUser?.id) || card.target_all === true;
     if (mine) showToast(`新しいカード: ${card.title || ''}`, 'info', () => switchTab('approval'));
     loadApprovalCards();
+    // ダッシュボード「簡易承認」の2件数（要回答・起案完了／起案中）と見出し右端ボタン件数も再計算する
+    loadApprovalSummary();
   });
 
   register('card:responded', (data) => {
     if (String(data?.card_id) === String(currentCardId)) openCardDetail(currentCardId);
     loadApprovalCards();
+    loadApprovalSummary();
   });
 
   register('card:chat_opened', () => {
     loadChannels();
+  });
+
+  register('card:dismissed', (data) => {
+    // 処理済みは個人マーク（サーバーは本人の room にだけ配信する）。自分の一覧・件数・処理済みフィルタを追従する
+    if (String(data?.user_id) !== String(state.currentUser?.id)) return;
+    loadApprovalCards();
+    loadApprovalSummary();
+    if (currentFilter === 'DISMISSED') loadDismissedCards();
   });
 }
 
@@ -444,9 +553,10 @@ export function initApprovalCardsModule() {
   document.getElementById('card-create-form')?.addEventListener('submit', submitCreate);
   document.getElementById('card-respond-form')?.addEventListener('submit', submitResponse);
   document.getElementById('card-open-chat-btn')?.addEventListener('click', openCardChat);
+  document.getElementById('card-dismiss-btn')?.addEventListener('click', toggleDismiss);
 
-  // 「全員に送る」で個別チェックを全チェック＋押下不可、種別 SURVEY で注釈欄を出す
-  document.getElementById('card-target-all')?.addEventListener('change', syncTargetEnabled);
+  // 「全員に送る」で個別チェックを全チェック＋押下不可（外す時だけ全解除）、種別 SURVEY で注釈欄を出す
+  document.getElementById('card-target-all')?.addEventListener('change', () => syncTargetEnabled({ reset: true }));
   document.getElementById('card-type')?.addEventListener('change', (e) => {
     const isSurvey = e.target.value === 'SURVEY';
     document.getElementById('card-options')?.classList.toggle('hidden', !isSurvey);
@@ -460,7 +570,7 @@ export function initApprovalCardsModule() {
   });
 
   document.querySelectorAll('.card-filter-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       document.querySelectorAll('.card-filter-btn').forEach((b) => {
         b.classList.remove('active', 'bg-surface', 'text-main', 'border-main');
         b.classList.add('bg-surface-strong', 'text-muted', 'border-divider');
@@ -468,7 +578,13 @@ export function initApprovalCardsModule() {
       btn.classList.add('active', 'bg-surface', 'text-main', 'border-main');
       btn.classList.remove('bg-surface-strong', 'text-muted', 'border-divider');
       currentFilter = btn.getAttribute('data-card-filter') || 'ALL';
-      renderCardList();
+      // 「処理済み」は処理済み行だけ（既定の一覧からサーバー側で除外されている）。押した時だけ取得する
+      if (currentFilter === 'DISMISSED') {
+        renderCardList();
+        await loadDismissedCards();
+      } else {
+        renderCardList();
+      }
     });
   });
 
@@ -485,9 +601,16 @@ window.__cardsSnap = () => ({
   count: cardsCache.length,
   filter: currentFilter,
   pending: pendingCount(),
+  me: state.currentUser ? state.currentUser.id : null,
+  token: state.authToken || null,
   rows: Array.from(document.querySelectorAll('#cards-list [data-card-id]')).map((r) => r.getAttribute('data-card-id')),
   openCardId: currentCardId,
   detailOpen: !document.getElementById('card-detail-modal')?.classList.contains('hidden'),
+  // 処理済み（処理済みフィルタの行・詳細モーダルのボタンの状態）
+  dismissed: dismissedCache.map((c) => c.id),
+  dismissedCount: dismissedCache.length,
+  dismissBtnHidden: document.getElementById('card-dismiss-btn')?.classList.contains('hidden') ?? true,
+  dismissLabel: document.getElementById('card-dismiss-label')?.textContent || null,
 });
 
 

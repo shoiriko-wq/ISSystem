@@ -1022,10 +1022,13 @@ export const mailService = {
     if (!account) throw new ApiError(409, 'メール接続設定が見つかりません。');
     const counts = await mailModel.countByFolders(account.id);
     const unread = await mailModel.countUnreadAccount(account.id, 'inbox');
+    // total_unread = ユーザーの全アカウント受信箱の未読合計（ダッシュボード「未読メール」サマリー用）
+    const totalUnread = await mailModel.countUnread(user.id);
     return {
       account_id: account.id,
       counts: { inbox: counts.inbox, sent: counts.sent, drafts: counts.drafts, trash: counts.trash },
       unread,
+      total_unread: totalUnread,
     };
   },
 

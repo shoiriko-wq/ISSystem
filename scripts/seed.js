@@ -105,12 +105,7 @@ const dummyReservations = [
   { id: 'resv_2', facility_id: 'fac_14', resource_id: 'fac_14', user_id: 't-sato', user_name: '佐藤 先生', title: '進路説明会プレゼン', target_date: '2026-10-16', start_time: '2026-10-16 13:00:00', end_time: '2026-10-16 15:00:00', is_cancelled: false }
 ];
 
-// 8b. 決裁・申請ワークフロー
-const dummyApprovals = [
-  { id: 'apr_1', title: '職員室用 大型プリンター導入 (10月)', category: 'PURCHASE', description: '印刷コスト削減のためA3対応機を導入。2社相見積。', amount: 248000, applicant_id: 't-sato', approver_id: 'kyomu01', status: 'PENDING', comment: null, linked_chat_channel_id: 'kyomu', approved_at: null, created_at: '2026-10-15 10:00:00' },
-  { id: 'apr_2', title: '1年学年集会 体育館使用申請', category: 'FACILITY', description: '10月20日 6限に体育館を使用。', amount: 0, applicant_id: 't-tanaka', approver_id: 'kyomu01', status: 'APPROVED', comment: '承認。使用予定表に登録済み。', linked_chat_channel_id: null, approved_at: '2026-10-14 16:20:00', created_at: '2026-10-13 09:30:00' },
-  { id: 'apr_3', title: '校外研修用マイクロバス借用申請', category: 'TRANSPORT', description: '10月22日の県外研修への送迎使用。', amount: 12000, applicant_id: 't-suzuki', approver_id: 'kyomu01', status: 'REJECTED', comment: '同日に県大会送迎と重複するため却下。', linked_chat_channel_id: null, approved_at: '2026-10-12 15:05:00', created_at: '2026-10-11 11:40:00' }
-];
+// 8b. 旧決裁・申請ワークフローのダミーは撤廃（簡易承認カードへ吸収）
 
 // 9. 校内スケジュール・年間行事
 const dummySchedules = [
@@ -246,7 +241,6 @@ async function seedDatabase() {
       editing_locks,
       invitation_codes,
       school_schedules,
-      approvals,
       reservations,
       resources,
       seating_status,
@@ -372,26 +366,6 @@ async function seedDatabase() {
         `INSERT INTO reservations (id, facility_id, resource_id, user_id, user_name, title, target_date, start_time, end_time, is_cancelled)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
         [rv.id, rv.facility_id, rv.resource_id, rv.user_id, rv.user_name, rv.title, rv.target_date, rv.start_time, rv.end_time, rv.is_cancelled ? 1 : 0]
-      );
-    }
-
-    for (const ap of dummyApprovals) {
-      await client.query(
-        `INSERT INTO approvals (id, title, category, description, amount, applicant_id, approver_id, status, comment, linked_chat_channel_id, approved_at, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)
-         ON CONFLICT (id) DO UPDATE SET
-           title = EXCLUDED.title,
-           category = EXCLUDED.category,
-           description = EXCLUDED.description,
-           amount = EXCLUDED.amount,
-           applicant_id = EXCLUDED.applicant_id,
-           approver_id = EXCLUDED.approver_id,
-           status = EXCLUDED.status,
-           comment = EXCLUDED.comment,
-           linked_chat_channel_id = EXCLUDED.linked_chat_channel_id,
-           approved_at = EXCLUDED.approved_at,
-           updated_at = EXCLUDED.updated_at`,
-        [ap.id, ap.title, ap.category, ap.description, ap.amount, ap.applicant_id, ap.approver_id, ap.status, ap.comment, ap.linked_chat_channel_id, ap.approved_at, ap.created_at]
       );
     }
 

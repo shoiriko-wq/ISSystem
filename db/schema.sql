@@ -314,22 +314,7 @@ CREATE INDEX IF NOT EXISTS idx_audit_user ON audit_logs(user_id);
 CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_logs(action);
 CREATE INDEX IF NOT EXISTS idx_audit_resource ON audit_logs(resource_type, resource_id);
 
--- 10. 簡易決裁・承認申請 (approvals)
-CREATE TABLE IF NOT EXISTS approvals (
-  id TEXT PRIMARY KEY,
-  title TEXT NOT NULL,
-  category TEXT NOT NULL DEFAULT 'PURCHASE',
-  description TEXT,
-  amount NUMERIC(12,2) DEFAULT 0,
-  applicant_id TEXT,
-  approver_id TEXT,
-  status TEXT NOT NULL DEFAULT 'PENDING',
-  comment TEXT,
-  linked_chat_channel_id TEXT,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  approved_at TIMESTAMP
-);
+-- 10. 旧決裁・承認申請 (approvals) テーブルは撤廃（簡易承認カード simple_cards へ吸収。13. 参照）
 
 -- 11. 招待コード (invitation_codes)
 CREATE TABLE IF NOT EXISTS invitation_codes (
@@ -1416,7 +1401,7 @@ ALTER TABLE chat_attachments ADD COLUMN IF NOT EXISTS file_removed_at TIMESTAMP;
 ALTER TABLE chat_attachments ADD COLUMN IF NOT EXISTS ref_count INTEGER NOT NULL DEFAULT 1;
 
 -- 13. 職員室向け簡易承認カード（simple_cards / simple_card_targets / simple_card_options / simple_card_responses）
--- 旧決裁 (approvals) はそのまま生存させる（§7.6 の決裁申請 API とテストが依存）。
+-- 旧決裁 (approvals) テーブルは撤廃（決裁申請 API・UI・テスト・seed は簡易承認カードへ吸収済み。既存DBの残存テーブルは参照されない）。
 -- 4種: APPROVAL=承認・差し戻し / ACKNOWLEDGE=了解 / ATTENDANCE=参加・不参加 / SURVEY=アンケート
 -- 選択肢を0件のまま作成した SURVEY は自動的に記述式アンケートとして機能する。
 CREATE TABLE IF NOT EXISTS simple_cards (
@@ -1474,6 +1459,20 @@ CREATE TABLE IF NOT EXISTS simple_card_responses (
 CREATE INDEX IF NOT EXISTS idx_simple_card_responses_card ON simple_card_responses(card_id);
 CREATE INDEX IF NOT EXISTS idx_simple_card_responses_user ON simple_card_responses(user_id);
 
--- 13e. チャット部屋からカードを逆参照（カード1件につき専用スレッド1つ。惰性作成後に chat_channels.card_id へ刻む）
+-- 13e. 処理済みマーク（自分用の「一覧から見えないようにする」マーク。カード本体・回答・チャットは消さない＝§16）
+-- ★ UNIQUE(card_id, user_id) が同じ人の重複処理済みを防ぐ（INSERT ON CONFLICT DO NOTHING で冪等）。
+-- ★ 一覧（listCardsForUser）は既定で処理済み行を除外する。`include_dismissed=true` で処理済み行だけ含められる。
+-- ★ 起案者・対象メンバーのみ、自分の回答確定後・受付終了後（未回答で受付中は 409）に付けられる。
+CREATE TABLE IF NOT EXISTS simple_card_dismissals (
+  id TEXT PRIMARY KEY,
+  card_id TEXT NOT NULL REFERENCES simple_cards(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  dismissed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (card_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_simple_card_dismissals_card ON simple_card_dismissals(card_id);
+CREATE INDEX IF NOT EXISTS idx_simple_card_dismissals_user ON simple_card_dismissals(user_id);
+
+-- 13f. チャット部屋からカードを逆参照（カード1件につき専用スレッド1つ。惰性作成後に chat_channels.card_id へ刻む）
 ALTER TABLE chat_channels ADD COLUMN IF NOT EXISTS card_id TEXT REFERENCES simple_cards(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_chat_channels_card ON chat_channels(card_id);

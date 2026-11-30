@@ -79,10 +79,18 @@ export const simpleCardModel = {
     return res.rows[0] || null;
   },
   /**
-   * 自分に関係するカード一覧（起案者・対象者）＋自分の回答状態と集計を付加する
+   * 自分に関係するカード一覧（起案者・対象者）＋自分の回答状態と集計・処理済みマークを付加する
+   * ★ 既定は自分が処理済みとしてマークしたカードを除外する（一覧・件数・ダッシュボードの3件数から見えるようにする）。
    * @param {string} userId
+   * @param {Object} [opts]
+   * @param {boolean} [opts.includeDismissed] - true の時だけ処理済み行も含める（UI の「処理済み」フィルタ）
    */
-  async listCardsForUser(userId) {
+  async listCardsForUser(userId, opts = {}) {
+    const includeDismissed = opts.includeDismissed === true;
+    // WHERE の OR 群は括弧で括る（AND NOT EXISTS が target_all 条件だけに掛かる形を作らない）
+    const dismissFilter = includeDismissed
+      ? ''
+      : ' AND NOT EXISTS (SELECT 1 FROM simple_card_dismissals d WHERE d.card_id = c.id AND d.user_id = ?)';
     const res = await query(
       `SELECT c.*, u.name AS creator_name, u.avatar_url AS creator_avatar,
               (SELECT r.choice FROM simple_card_responses r WHERE r.card_id = c.id AND r.user_id = ?) AS my_choice,
@@ -90,16 +98,75 @@ export const simpleCardModel = {
               (SELECT r.option_id FROM simple_card_responses r WHERE r.card_id = c.id AND r.user_id = ?) AS my_option_id,
               (SELECT r.responded_at FROM simple_card_responses r WHERE r.card_id = c.id AND r.user_id = ?) AS my_responded_at,
               (SELECT COUNT(*) FROM simple_card_responses r WHERE r.card_id = c.id) AS response_count,
-              (SELECT COUNT(*) FROM simple_card_options l WHERE l.card_id = c.id) AS option_count
+              (SELECT COUNT(*) FROM simple_card_options l WHERE l.card_id = c.id) AS option_count,
+              (SELECT d.dismissed_at FROM simple_card_dismissals d WHERE d.card_id = c.id AND d.user_id = ?) AS my_dismissed_at
        FROM simple_cards c
        JOIN users u ON c.creator_id = u.id
-       WHERE c.creator_id = ?
+       WHERE (c.creator_id = ?
           OR c.target_all = true
-          OR EXISTS (SELECT 1 FROM simple_card_targets t WHERE t.card_id = c.id AND t.user_id = ?)
+          OR EXISTS (SELECT 1 FROM simple_card_targets t WHERE t.card_id = c.id AND t.user_id = ?))
+       ${dismissFilter}
        ORDER BY c.created_at DESC, c.id DESC`,
-      [userId, userId, userId, userId, userId, userId]
+      includeDismissed
+        ? [userId, userId, userId, userId, userId, userId, userId]
+        : [userId, userId, userId, userId, userId, userId, userId, userId]
     );
     return res.rows;
+  },
+
+  /**
+   * 自分の処理済みマーク検索（無い時は null）
+   * @param {string} cardId
+   * @param {string} userId
+   */
+  async findDismissal(cardId, userId) {
+    const res = await query(
+      `SELECT * FROM simple_card_dismissals WHERE card_id = ? AND user_id = ? LIMIT 1`,
+      [cardId, userId]
+    );
+    return res.rows[0] || null;
+  },
+
+  /**
+   * 処理済みマークの確定（UNIQUE(card_id, user_id) が同じ人の重複を DB で防ぐ＝ON CONFLICT DO NOTHING で冪等）
+   * @param {string} cardId
+   * @param {string} userId
+   * @returns {Promise<Object|null>} 新增行（既存だった時は null）
+   */
+  async insertDismissal(cardId, userId) {
+    const res = await query(
+      `INSERT INTO simple_card_dismissals (id, card_id, user_id, dismissed_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT (card_id, user_id) DO NOTHING
+       RETURNING *`,
+      [newId('dm_'), cardId, userId, nowIso()]
+    );
+    return res.rows[0] || null;
+  },
+
+  /**
+   * 処理済みマークの取り消し（一覧へ戻す）。行が無かった時は null
+   * @param {string} cardId
+   * @param {string} userId
+   */
+  async deleteDismissal(cardId, userId) {
+    const res = await query(
+      `DELETE FROM simple_card_dismissals WHERE card_id = ? AND user_id = ? RETURNING *`,
+      [cardId, userId]
+    );
+    return res.rows[0] || null;
+  },
+
+  /**
+   * 自分の処理済みカード id 名簿（UI の「処理済み」フィルタ・テストの後片付け用）
+   * @param {string} userId
+   */
+  async listDismissedCardIds(userId) {
+    const res = await query(
+      `SELECT card_id FROM simple_card_dismissals WHERE user_id = ? ORDER BY dismissed_at DESC`,
+      [userId]
+    );
+    return res.rows.map((r) => r.card_id);
   },
 
   /**

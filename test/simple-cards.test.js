@@ -17,7 +17,10 @@ describe('Simple Cards API (/api/approvals/cards)', () => {
   let approvalCardId = null;
   let surveyCardId = null;
   let descriptiveCardId = null;
+  let expiredCardId = null;
   let channelId = null;
+  let tanakaCountBefore = null;   // 処理済みマーク前の田中の一覧件数（復元で一致させる）
+  let dismissedAt = null;
 
   beforeAll(async () => {
     kyomuToken = await loginToken(app);
@@ -32,6 +35,7 @@ describe('Simple Cards API (/api/approvals/cards)', () => {
 
   const get = (path, token) => request(app).get(path).set('Authorization', bearer(token));
   const post = (path, token, body) => request(app).post(path).set('Authorization', bearer(token)).send(body);
+  const del = (path, token) => request(app).delete(path).set('Authorization', bearer(token));
 
   it('未認証では 401 で拒否されること', async () => {
     const res = await request(app).get('/api/approvals/cards');
@@ -274,6 +278,7 @@ describe('Simple Cards API (/api/approvals/cards)', () => {
       targetUserIds: ['t-tanaka'],
       options: [],
     });
+    expiredCardId = expired.id;
     const detail = await get(`/api/approvals/cards/${expired.id}`, kyomuToken);
     expect(detail.body.card.accept_state).toBe('EXPIRED');
 
@@ -283,14 +288,122 @@ describe('Simple Cards API (/api/approvals/cards)', () => {
     expect(res.statusCode).toBe(409);
   });
 
-  it('旧決裁 API (/api/approvals) は撤廃されておらず簡易カードと共存する', async () => {
-    const legacy = await get('/api/approvals', kyomuToken);
-    expect(legacy.statusCode).toBe(200);
-    expect(Array.isArray(legacy.body.approvals)).toBe(true);
-    expect(legacy.body.approvals.length).toBeGreaterThanOrEqual(3);
+  it('POST /api/approvals/cards/:id/dismiss - 回答済みの田中は処理済みマークを付けられる（201）。冪等（2回目 200 reused・dismissed_at 不変）', async () => {
+    tanakaCountBefore = (await get('/api/approvals/cards', tanakaToken)).body.count;
+
+    const first = await post(`/api/approvals/cards/${approvalCardId}/dismiss`, tanakaToken, {});
+    expect(first.statusCode).toBe(201);
+    expect(first.body.success).toBe(true);
+    expect(first.body.dismissed).toBe(true);
+    expect(first.body.reused).toBe(false);
+    expect(first.body.card.id).toBe(approvalCardId);
+    dismissedAt = first.body.dismissed_at;
+
+    const second = await post(`/api/approvals/cards/${approvalCardId}/dismiss`, tanakaToken, {});
+    expect(second.statusCode).toBe(200);
+    expect(second.body.reused).toBe(true);
+    expect(second.body.dismissed_at).toBe(dismissedAt);
+
+    const detail = await get(`/api/approvals/cards/${approvalCardId}`, tanakaToken);
+    expect(detail.body.card.is_dismissed).toBe(true);
+    expect(detail.body.card.dismissed_at).toBe(dismissedAt);
+    expect(detail.body.card.can_dismiss).toBe(false);   // 処理済みマークの者は「戻す」しかできない
   });
 
-  it('GET /api/approvals/cards は一覧であり /api/approvals/:id に食われていないこと', async () => {
+  it('処理済みカードは自分の一覧と件数バーから消える（他人の一覧は影響しない。「処理済み」は include_dismissed=true で読める）', async () => {
+    const list = await get('/api/approvals/cards', tanakaToken);
+    expect(list.body.cards.some((c) => c.id === approvalCardId)).toBe(false);
+    expect(list.body.count).toBe(tanakaCountBefore - 1);
+
+    const dismissed = await get('/api/approvals/cards?include_dismissed=true', tanakaToken);
+    const row = dismissed.body.cards.find((c) => c.id === approvalCardId);
+    expect(row).toBeTruthy();
+    expect(row.is_dismissed).toBe(true);
+    expect(row.my_response.choice).toBe('APPROVE');
+    expect(dismissed.body.cards.some((c) => c.id === surveyCardId && c.is_dismissed)).toBe(false);
+
+    // 対象メンバーの佐藤・起案者の教務主任の一覧は田中の処理済みマークで変わらない
+    const satoList = await get('/api/approvals/cards', satoToken);
+    expect(satoList.body.cards.some((c) => c.id === approvalCardId)).toBe(true);
+    const kyomuList = await get('/api/approvals/cards', kyomuToken);
+    expect(kyomuList.body.cards.some((c) => c.id === approvalCardId)).toBe(true);
+  });
+
+  it('未回答で受付中の対象メンバーは処理済みできない（409）。対象外は 403。起案者は未回答でも処理済みできる（201）', async () => {
+    const satoTry = await post(`/api/approvals/cards/${approvalCardId}/dismiss`, satoToken, {});
+    expect(satoTry.statusCode).toBe(409);
+    expect(satoTry.body.success).toBe(false);
+
+    const outsider = await post(`/api/approvals/cards/${approvalCardId}/dismiss`, suzukiToken, {});
+    expect(outsider.statusCode).toBe(403);
+
+    const kyomuDetail = await get(`/api/approvals/cards/${approvalCardId}`, kyomuToken);
+    expect(kyomuDetail.body.card.can_dismiss).toBe(true);
+    expect(kyomuDetail.body.card.is_dismissed).toBe(false);
+
+    const creatorDismiss = await post(`/api/approvals/cards/${approvalCardId}/dismiss`, kyomuToken, {});
+    expect(creatorDismiss.statusCode).toBe(201);
+    expect(creatorDismiss.body.reused).toBe(false);
+  });
+
+  it('受付終了（期限切れ）のカードは未回答の田中も処理済みできる（回答は 409 で拒否されるが処理済みは 201）', async () => {
+    const respond = await post(`/api/approvals/cards/${expiredCardId}/respond`, tanakaToken, {
+      choice: 'ACKNOWLEDGE',
+    });
+    expect(respond.statusCode).toBe(409);
+
+    const detail = await get(`/api/approvals/cards/${expiredCardId}`, tanakaToken);
+    expect(detail.body.card.accept_state).toBe('EXPIRED');
+    expect(detail.body.card.can_respond).toBe(false);
+    expect(detail.body.card.can_dismiss).toBe(true);
+
+    const res = await post(`/api/approvals/cards/${expiredCardId}/dismiss`, tanakaToken, {});
+    expect(res.statusCode).toBe(201);
+    expect(res.body.dismissed).toBe(true);
+  });
+
+  it('DELETE /api/approvals/cards/:id/dismiss で処理済みを取り消すと一覧へ戻り、マーク無しは 404。後片付けでマークを全消し（残0）', async () => {
+    const del1 = await del(`/api/approvals/cards/${approvalCardId}/dismiss`, tanakaToken);
+    expect(del1.statusCode).toBe(200);
+    expect(del1.body.dismissed).toBe(false);
+
+    // 田中は受付終了カードも処理済みしていたので戻す（一覧件数を処理済みマーク前の件数へ一致させる）
+    const del2 = await del(`/api/approvals/cards/${expiredCardId}/dismiss`, tanakaToken);
+    expect(del2.statusCode).toBe(200);
+
+    const back = await get('/api/approvals/cards', tanakaToken);
+    expect(back.body.cards.some((c) => c.id === approvalCardId)).toBe(true);
+    expect(back.body.count).toBe(tanakaCountBefore);
+
+    const again = await del(`/api/approvals/cards/${approvalCardId}/dismiss`, tanakaToken);
+    expect(again.statusCode).toBe(404);
+
+    const outsiderDel = await del(`/api/approvals/cards/${expiredCardId}/dismiss`, suzukiToken);
+    expect(outsiderDel.statusCode).toBe(403);
+
+    // 後片付け（このスイートが作った処理済みマークを消し、共有 DB の残を 0 にする）
+    for (const uid of ['t-tanaka', 'kyomu01']) {
+      const marked = await simpleCardModel.listDismissedCardIds(uid);
+      for (const cid of marked) {
+        await simpleCardModel.deleteDismissal(cid, uid);
+      }
+    }
+    expect((await simpleCardModel.listDismissedCardIds('t-tanaka')).length).toBe(0);
+    expect((await simpleCardModel.listDismissedCardIds('kyomu01')).length).toBe(0);
+  });
+
+  it('旧決裁 API (/api/approvals) は簡易承認カードへ吸収され撤廃（404。seed のダミー申請も無い）', async () => {
+    const legacy = await get('/api/approvals', kyomuToken);
+    expect(legacy.statusCode).toBe(404);
+    const legacyCreate = await post('/api/approvals', kyomuToken, {
+      title: '撤廃確認',
+      category: 'PURCHASE',
+      description: '旧決裁 API は撤廃された',
+    });
+    expect(legacyCreate.statusCode).toBe(404);
+  });
+
+  it('GET /api/approvals/cards は一覧（旧決裁の :id ルートは存在せず cards だけが /api/approvals 配下に残る）', async () => {
     const res = await get('/api/approvals/cards', kyomuToken);
     expect(res.statusCode).toBe(200);
     expect(Array.isArray(res.body.cards)).toBe(true);
