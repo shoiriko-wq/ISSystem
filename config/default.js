@@ -18,6 +18,12 @@ const toInt = (value, fallback) => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 
+// 浮動小数の環境変数値をパースする（天気緯度経度用。非数値は fallback）
+const toFloat = (value, fallback) => {
+  const parsed = parseFloat(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+};
+
 // メール暗号化モードの許可値 (none = 暗号化なし, starttls, tls = TLS 直結)
 const MAIL_TLS_MODES = ['none', 'starttls', 'tls'];
 
@@ -178,6 +184,40 @@ const config = {
     newsTtlMs: toInt(process.env.NEWS_CACHE_TTL_MS, 3600000),
     weatherTtlMs: toInt(process.env.WEATHER_CACHE_TTL_MS, 3600000),
   },
+
+  // 9. 天気予報の地域設定 (news.service.js / news.controller.js / cron.jobs.js とダッシュボードUI が参照)
+  //    学校の位置は設置時一回の deployment 情報なので .env に置く（第12条: 緯度経度・地名の
+  //    実値は Git 追跡ファイルに書かない。.env は .gitignore 済み・mode 600）。
+  //    既定値は東京のテンプレ値（.env.example / env-bootstrap.js のプレースホルダー）。
+  weather: (() => {
+    const lat = toFloat(process.env.WEATHER_LAT, 35.68);
+    const lon = toFloat(process.env.WEATHER_LON, 139.69);
+    const latValid = lat >= -90 && lat <= 90;
+    const lonValid = lon >= -180 && lon <= 180;
+    if (!latValid || !lonValid) {
+      console.warn(
+        `[Config] WEATHER_LAT/WEATHER_LON が範囲外です (lat=${lat} lon=${lon})。` +
+        '東京テンプレ値 (35.68 / 139.69) へ退避します。'
+      );
+    }
+    const areaRaw = String(process.env.WEATHER_AREA_CODE ?? '').trim();
+    // JMA 都道府県コードは5〜6桁の数字（130000 = 東京都）
+    const areaValid = /^\d{5,6}$/.test(areaRaw);
+    if (areaRaw && !areaValid) {
+      console.warn(`[Config] WEATHER_AREA_CODE は5〜6桁の数字である必要があります (${areaRaw})。130000 へ退避します。`);
+    }
+    return {
+      lat: latValid ? lat : 35.68,
+      lon: lonValid ? lon : 139.69,
+      areaCode: areaValid ? areaRaw : '130000',
+      // UI 表示用の地名（週間予報・警報の見出し、気象庁リンクのラベル、ウィジェット title）
+      locationName: (process.env.WEATHER_LOCATION_NAME || '東京地域').trim(),
+      // 警報文の発表機関名（例「東京地方気象台」）
+      warningOffice: (process.env.WEATHER_WARNING_OFFICE || '東京地方気象台').trim(),
+      // 災害情報の文言で使う地方名（例「関東地方」）
+      regionName: (process.env.WEATHER_REGION_NAME || '関東地方').trim(),
+    };
+  })(),
 
   limits: {
     // 3分無操作編集ロックの自動解放閾値

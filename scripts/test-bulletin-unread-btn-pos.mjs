@@ -395,6 +395,10 @@ check('‹ › は同一寸法ボタンでラベルを挟み、ラベルはグ�
 
 // ===== 9. ラベルクリックで年月選択メニューがラベル直下中央に開く（中心日は動かさない） =====
 const year = today.slice(0, 4);
+// ★ 翌月ラベルは本日から算出（12月の翌月は翌年1月。ハードコードした「12月」は日付が進むと古くなる）
+const ty = Number(today.slice(0, 4));
+const tm = Number(today.slice(5, 7));
+const nextMonthLabel = tm === 12 ? `${ty + 1}年1月` : `${ty}年${tm + 1}月`;
 const g1 = await menuGeom(page);
 check('開く前はメニューが閉じて aria-expanded=false（ラベルは enabled）',
   g1.menuOpen === false && g1.expanded === 'false' && calOpen1.labelDisabled === false,
@@ -439,7 +443,7 @@ await page.evaluate(() => document.querySelector('#bulletin-mini-cal [data-cal-m
 await sleep(320);
 const g6 = await snapshot(page);
 check('年月の › ボタンで 1 ヶ月送り（ラベルは翌月、中心日は本日まま）',
-  g6.monthLabel === `${year}年12月` && g6.centerDate === today, { monthLabel: g6.monthLabel, centerDate: g6.centerDate });
+  g6.monthLabel === nextMonthLabel && g6.centerDate === today, { monthLabel: g6.monthLabel, centerDate: g6.centerDate, nextMonthLabel });
 
 // 「本日へ」で本日へ移動してメニューとカレンダーが閉じる（‹ › は enabled へ復帰）
 await page.evaluate(() => document.getElementById('bulletin-month-menu-btn').click());

@@ -6,6 +6,7 @@
 import auditModel from '../models/audit.model.js';
 import newsLinkModel from '../models/news-link.model.js';
 import { ApiError } from '../middlewares/error.middleware.js';
+import config from '../../config/default.js';
 
 // キャッシュ保持期間設定 (ミリ秒)
 const NEWS_CACHE_TTL_MS = 30 * 60 * 1000;    // 教育ニュース: 30分
@@ -58,21 +59,36 @@ function wmoToIcon(code) {
   return 'cloud-sun';
 }
 
-// 東京都の警報・注意報情報取得
-async function fetchWarningData() {
+// 天気予報の地域設定（.env。config/default.js で検証・正規化済み。第12条: 緯度経度と地名の実値は .env 秘匿）
+// 緯度経度・JMA 都道府県コード・地名はサーバー1値。UI 表示名と気象庁リンクは応答のこの値から作る。
+const WEATHER = config.weather;
+
+/** 警報・注意報のフォールバック文言（地域名は server 設定値。ハードコードしない） */
+function warningFallbackText() {
+  return `現在、${WEATHER.locationName}周辺に特別警報・警報の発表はありません（平常通り）。`;
+}
+
+/** 災害情報のフォールバック文言（地方名は server 設定値） */
+function disasterFallbackText() {
+  return `現在、${WEATHER.regionName}に影響を与える台風や大規模地震の発生情報はありません。`;
+}
+
+// 地域の警報・注意報情報取得（JMA 都道府県コード。既定は config.weather.areaCode。
+// 設定地域でないコードを渡すと JMA は 404 → フォールバック文言になる）
+async function fetchWarningData(areaCode = WEATHER.areaCode) {
   try {
-    const res = await fetch('https://www.jma.go.jp/bosai/warning/data/warning/130000.json');
+    const res = await fetch(`https://www.jma.go.jp/bosai/warning/data/warning/${areaCode}.json`);
     if (!res.ok) throw new Error('Failed to fetch warning data');
     const json = await res.json();
-    
+
     let headline = json.headlineText || '発表されている警報・注意報はありません。';
     let warningText = headline;
 
     // もしヘッドラインが空や「発表警報・注意報はなし」に近い場合
     if (!headline || headline.includes('解除します') || headline.includes('なし')) {
-      warningText = `東京都（東京地方気象台発表）: ${headline} 現在、東京都周辺に特段の警報・注意報は発令されていません。`;
+      warningText = `${WEATHER.locationName}（${WEATHER.warningOffice}発表）: ${headline} 現在、${WEATHER.locationName}周辺に特段の警報・注意報は発令されていません。`;
     } else {
-      warningText = `東京都（東京地方気象台発表）: ${headline}`;
+      warningText = `${WEATHER.locationName}（${WEATHER.warningOffice}発表）: ${headline}`;
     }
 
     return {
@@ -81,7 +97,7 @@ async function fetchWarningData() {
     };
   } catch (e) {
     return {
-      text: '現在、東京都周辺に特別警報・警報の発表はありません（平常通り）。',
+      text: warningFallbackText(),
       updatedAt: new Date().toISOString()
     };
   }
@@ -90,7 +106,7 @@ async function fetchWarningData() {
 // その他の災害情報 (台風・地震等)
 async function fetchDisasterInfo() {
   return {
-    text: '現在、関東地方に影響を与える台風や大規模地震の発生情報はありません。',
+    text: disasterFallbackText(),
     updatedAt: new Date().toISOString()
   };
 }
@@ -126,8 +142,10 @@ const mockEducationNews = [
 // デモ・デフォルト天気予報データ (フロントエンド描画形式と完全に一致させる)
 // ※ dateLabel / isToday / lucide 系 icon 名を欠いたまま渡すとモーダルのレイアウトが崩れるため必須項目を揃える
 const mockWeatherData = {
-  location: '東京地域',
-  areaCode: '130000',
+  location: WEATHER.locationName,
+  areaCode: WEATHER.areaCode,
+  lat: WEATHER.lat,
+  lon: WEATHER.lon,
   updatedAt: new Date().toISOString(),
   forecasts: [
     {
@@ -154,6 +172,21 @@ const mockWeatherData = {
     },
   ],
 };
+
+/**
+ * モック天気を要求地域コードへ合わせて組み立てる（外部通信フェイルバック用）。
+ * 表示地名・緯度経度・警報文言はサーバー設定（.env）。areaCode だけ要求値を反映する。
+ * @param {string} locationCode
+ */
+function buildMockWeather(locationCode = WEATHER.areaCode) {
+  return {
+    ...mockWeatherData,
+    areaCode: String(locationCode),
+    updatedAt: new Date().toISOString(),
+    warning: { text: warningFallbackText(), updatedAt: new Date().toISOString() },
+    disaster: { text: disasterFallbackText(), updatedAt: new Date().toISOString() },
+  };
+}
 
 // ============================================================
 // ピノックアップ教育ニュースの共有リンク（news_links）
@@ -467,10 +500,12 @@ export const newsService = {
 
   /**
    * 天気予報データの取得 (地域コード別キャッシュ管理)
-   * @param {string} locationCode - 気象庁地域コード等 (デフォルト: 130000)
+   * 緯度経度・地名・警報の発表機関はサーバー設定（.env の config.weather）。
+   * locationCode は JMA 都道府県コード（既定は config.weather.areaCode）。
+   * @param {string} locationCode - 気象庁都道府県コード (既定: WEATHER.areaCode)
    * @param {boolean} forceRefresh
    */
-  async getWeatherForecast(locationCode = '130000', forceRefresh = false) {
+  async getWeatherForecast(locationCode = WEATHER.areaCode, forceRefresh = false) {
     const now = Date.now();
     const cachedEntry = weatherCache.get(locationCode);
 
@@ -481,10 +516,10 @@ export const newsService = {
     ) {
       const data = cachedEntry.data;
       if (!data.warning) {
-        data.warning = { text: '現在、東京都周辺に特段の警報・注意報は発令されていません。', updatedAt: new Date().toISOString() };
+        data.warning = { text: `現在、${WEATHER.locationName}周辺に特段の警報・注意報は発令されていません。`, updatedAt: new Date().toISOString() };
       }
       if (!data.disaster) {
-        data.disaster = { text: '現在、関東地方に影響を与える台風や大規模地震の発生情報はありません。', updatedAt: new Date().toISOString() };
+        data.disaster = { text: disasterFallbackText(), updatedAt: new Date().toISOString() };
       }
       return {
         cached: true,
@@ -495,13 +530,13 @@ export const newsService = {
 
     try {
       // Open-Meteo API (降水確率 precipitation_probability_max を含む)
-      const lat = 35.68;
-      const lon = 139.69;
+      const lat = WEATHER.lat;
+      const lon = WEATHER.lon;
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTokyo`;
 
       const [response, warningInfo, disasterInfo] = await Promise.all([
         fetch(url),
-        fetchWarningData(),
+        fetchWarningData(locationCode),
         fetchDisasterInfo()
       ]);
 
@@ -540,8 +575,10 @@ export const newsService = {
       }
 
       const weatherData = {
-        location: '東京地域',
+        location: WEATHER.locationName,
         areaCode: locationCode,
+        lat,
+        lon,
         updatedAt: new Date().toISOString(),
         forecasts: forecasts.length > 0 ? forecasts : mockWeatherData.forecasts,
         currentTemp: json.current ? json.current.temperature_2m : null,
@@ -561,7 +598,7 @@ export const newsService = {
       };
     } catch (error) {
       console.error('Failed to fetch real weather data, falling back to mock:', error);
-      const weatherData = mockWeatherData;
+      const weatherData = buildMockWeather(locationCode);
       weatherCache.set(locationCode, {
         data: weatherData,
         lastFetchedAt: now,
@@ -686,11 +723,15 @@ export const newsService = {
 
   /**
    * キャッシュの強制定期更新
+   * 天気は設定された既定地域（config.weather.areaCode）だけ更新する
    */
   async refreshCache() {
     await this.getEducationNews(true);
-    await this.getWeatherForecast('130000', true);
+    await this.getWeatherForecast(undefined, true);
   },
+
+  /** 設定された既定の JMA 都道府県コード（cron.jobs.js とテストが叩く） */
+  defaultLocationCode: () => WEATHER.areaCode,
 
   /**
    * 職員室トップダッシュボード用フィード一括統合取得 (ニュース + 天気予報)
@@ -736,4 +777,5 @@ export {
   fitTitle, stripTags, pickTitleTag, pickH1Tag, pickOgTitleTag, dropSiteName, TITLE_SOURCES,
   TITLE_USER_AGENT, TITLE_MAX_CHARS, TITLE_MIN_CHARS, TITLE_FETCH_TIMEOUT_MS,
   assertByteStringHeaders, fetchHtmlGuarded, titleFetchEnvStatus,
+  warningFallbackText, disasterFallbackText, buildMockWeather,
 };

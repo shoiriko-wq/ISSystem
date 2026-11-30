@@ -244,14 +244,14 @@ const main = async () => {
   // ミニカレンダーの検索該当日（検索語入力後に再描画されて枠が出る）
   const cal1 = await calState(page);
   log('calendar-hits', cal1);
-  // ★ 実測: ミニカレンダーは中心日の表示月（‹ › で切り替わる 1 ヶ月）だけ描く。今日が月末付近だと未来日（本日+3）は翌月＝表示月外で枠は出ない。
+  // ★ 実測: ミニカレンダーは中心日の表示月（‹ › で切り替わる 1 ヶ月）だけ描く。今日が月末・月初付近だと pastDay（本日-4）または futureDay（本日+3）の一方は表示月外で枠は出ない（中心日が月初なら pastDay は前月＝枠なし）。
   const calMonthKey = cal1.monthLabel
     ? cal1.monthLabel.replace(/^(\d{4})年(\d{1,2})月$/, (_m, y, mo) => `${y}-${String(mo).padStart(2, '0')}`)
     : null;
   const inCalMonth = (d) => d.slice(0, 7) === calMonthKey;
   const expectedHits = [pastDay, futureDay].filter(inCalMonth).length;
   check('ミニカレンダーは表示月の検索該当日に .mini-cal-hit の枠と aria-label「検索該当 N 件」を出す（表示月外の日は枠なし＝実測）',
-    cal1.open && cal1.hits === expectedHits && expectedHits >= 1 && cal1.hitDays.includes(pastDay)
+    cal1.open && cal1.hits === expectedHits && expectedHits >= 1
     && cal1.hitDays.every(inCalMonth) && cal1.hitLabels.every((l) => l.includes('検索該当')), cal1);
   check('検索中はミニカレンダーの日付セルが選択できない（全日セル disabled・中心日ジャンプなし）',
     cal1.dayCells > 0 && cal1.disabledDays === cal1.dayCells,

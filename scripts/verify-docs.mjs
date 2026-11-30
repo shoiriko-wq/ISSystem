@@ -132,6 +132,52 @@ const health = await new Promise((resolve) => {
   req.end();
 });
 record('health 実測（server 起動済み・200）', health === 200, String(health));
+// --- 5b. 天気の地域設定（.env/config → サーバー → UI。東京ハードコード禁止）と文書の件数実測 ---
+const weatherService = read('src/services/news.service.js');
+const weatherController = read('src/controllers/news.controller.js');
+const cronJobs = read('src/utils/cron.jobs.js');
+const dashModule = read('public/js/modules/dashboard.module.js');
+const envBootstrap = read('src/utils/env-bootstrap.js');
+const envExample = read('.env.example');
+const envAdvExample = read('.env.advanced.example');
+const weatherTest = read('test/weather-location.test.js');
+const weatherUi = read('scripts/test-weather-location.mjs');
+
+const weatherKeys = ['WEATHER_LAT', 'WEATHER_LON', 'WEATHER_AREA_CODE', 'WEATHER_LOCATION_NAME', 'WEATHER_WARNING_OFFICE', 'WEATHER_REGION_NAME'];
+const keyCount = (t) => weatherKeys.filter((k) => t.includes(k)).length;
+record('env-bootstrap の weather キー6（テンプレは東京値のプレースホルダー）', keyCount(envBootstrap) === 6 && envBootstrap.includes('WEATHER_AREA_CODE=130000'), `キー数=${keyCount(envBootstrap)}`);
+record('.env テンプレ2種の weather キー6', keyCount(envExample) === 6 && keyCount(envAdvExample) === 6, `${keyCount(envExample)}+${keyCount(envAdvExample)}`);
+record('config weather の6項目', ['lat:', 'lon:', 'areaCode:', 'locationName:', 'warningOffice:', 'regionName:'].every((k) => read('config/default.js').includes(k)));
+const stripComments = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+record('news.service は WEATHER 6項目を読み、130000 と東京固定文言なし', ['WEATHER.locationName', 'WEATHER.warningOffice', 'WEATHER.regionName', 'WEATHER.lat', 'WEATHER.lon', 'WEATHER.areaCode'].every((k) => weatherService.includes(k)) && !weatherService.includes('130000') && !stripComments(weatherService).includes('東京'), `キー実在と 130000/東京 0`);
+record('news.controller は locationCode を5〜6桁で検証し degraded を載せ、130000/東京なし', weatherController.includes('/^\\d{5,6}$/') && weatherController.includes('degraded: true') && weatherController.includes('config.weather.areaCode') && !weatherController.includes('130000') && !stripComments(weatherController).includes('東京'));
+record('cron は設定地域だけ更新（defaultLocationCode・毎時0分0秒・東京なし）', cronJobs.includes('newsService.defaultLocationCode()') && cronJobs.includes("'0 0 * * * *'") && !cronJobs.includes('130000') && !stripComments(cronJobs).includes('東京'));
+const weatherIds = ['weather-forecast-heading', 'warning-location-heading', 'jma-forecast-link', 'jma-forecast-label', 'jma-radar-link', 'weather-widget-btn', 'weather-widget'];
+const uiHtml = read('public/index.html');
+record('ダッシュボードUI は応答値でラベルを作り7要素が実在、静的HTML に東京値なし', weatherIds.every((id) => uiHtml.includes(`id="${id}"`) && stripComments(dashModule).includes(`'${id}'`)) && !stripComments(dashModule).includes('東京') && !uiHtml.includes('130000') && !uiHtml.includes('東京都') && !uiHtml.includes('東京地域') && !uiHtml.includes('35.68') && !uiHtml.includes('139.69'));
+record('天気テスト12項目とUIテスト7項目（削除・スキップなし）', (weatherTest.match(/^\s*test\(/gm) || []).length === 12 && (weatherUi.match(/^\s*check\(/gm) || []).length === 7, `Jest=${(weatherTest.match(/^\s*test\(/gm) || []).length} UI=${(weatherUi.match(/^\s*check\(/gm) || []).length}`);
+record('README 天気の .env キーとUI検証の記述', weatherKeys.every((k) => readme.includes(k)) && readme.includes('test:ui:weather') && readme.includes('test/weather-location.test.js'));
+const specText = read('ISSystem仕様書.md');
+record('仕様書 天気の地域設定（6項目・degraded・UI表示）', weatherKeys.every((k) => specText.includes(k)) && specText.includes('degraded') && specText.includes('test:ui:weather'));
+
+// README と package.json の件数はコード・スクリプト実測値と一致する
+const suiteFiles = [];
+const walkTest = (dir) => {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) walkTest(p);
+    else if (e.name.endsWith('.test.js')) suiteFiles.push(p);
+  }
+};
+walkTest(path.join(ROOT, 'test'));
+const testRe = new RegExp('^\\s*(test|it)(\\.[A-Za-z]+)*\\(', 'gm');
+const testDefs = suiteFiles.reduce((n, f) => n + (fs.readFileSync(f, 'utf8').match(testRe) || []).length, 0);
+const uiCount = (allScript.match(/npm run /g) || []).length;
+record(`README のスイート数一致（実測 ${suiteFiles.length}スイート）`, readme.includes(`${suiteFiles.length}スイート`));
+record(`README のテスト数一致（実測 ${testDefs}テスト）`, readme.includes(`${testDefs}テスト`));
+record(`README の UI スクリプト数一致（実測 ${uiCount}スクリプト）`, readme.includes(`${uiCount}スクリプト`));
+record(`仕様書の UI スクリプト数一致（実測 ${uiCount}スクリプト）`, specText.includes(`${uiCount}スクリプト`));
+
 
 // --- 6. 仕様書の必須節 ---
 const spec = read('ISSystem仕様書.md');

@@ -72,9 +72,9 @@ export function initializeCronJobs(io = null) {
     try {
       console.log('[Cron News Refresher] 外部教育ニュースおよび天気予報データを自動更新しています...');
 
-      // キャッシュを強制更新 (forceRefresh = true)
+      // キャッシュを強制更新 (forceRefresh = true)。天気は設定地域（.env WEATHER_AREA_CODE）だけ
       await newsService.getEducationNews(true);
-      const weatherResult = await newsService.getWeatherForecast('130000', true);
+      const weatherResult = await newsService.getWeatherForecast(newsService.defaultLocationCode(), true);
 
       console.log('[Cron News Refresher] 教育ニュースおよび天気予報のキャッシュ更新が完了しました。');
 

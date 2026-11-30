@@ -4,6 +4,7 @@
  */
 
 import newsService from '../services/news.service.js';
+import { ApiError } from '../middlewares/error.middleware.js';
 
 export const newsController = {
   /**
@@ -31,20 +32,29 @@ export const newsController = {
   /**
    * 地域別天気予報データの取得
    * GET /api/news/weather
+   * locationCode は JMA 都道府県コードの上書き（既定は .env の config.weather.areaCode。
+   * 緯度経度・表示地名・警報文言はサーバー設定の1値なので locationCode で変わらない）
    */
   async getWeatherForecast(req, res, next) {
     try {
       const { locationCode, refresh } = req.query;
       const forceRefresh = refresh === 'true';
+      const code = String(locationCode ?? '').trim() || undefined;
+
+      if (code && !/^\d{5,6}$/.test(code)) {
+        throw new ApiError(400, 'locationCode は気象庁の都道府県コード（5〜6桁の数字）で指定してください');
+      }
 
       const result = await newsService.getWeatherForecast(
-        locationCode || '130000',
+        code,
         forceRefresh
       );
 
       return res.status(200).json({
         success: true,
         cached: result.cached,
+        // 外部取得に失敗して設定値フォールバック（mock）で応答した場合は degraded を載せる
+        ...(result.error ? { degraded: true } : {}),
         lastFetchedAt: result.lastFetchedAt,
         weather: result.weather,
       });

@@ -598,9 +598,11 @@ check('T キーで中心日が本日へ戻る（readout は本日の日付、列
 await press(page, 'c');
 const c1 = await snapshot(page);
 log('c-open', { calOpen: c1.calOpen, monthLabel: c1.monthLabel, calSelected: c1.calSelected, calToday: c1.calToday, calDayBtns: c1.calDayBtns, menuBtnDisabled: c1.menuBtnDisabled, readoutText: c1.readoutText });
-check('C キーでミニカレンダーが開く（今月の日数ぶんだけの日ボタン、中心日セルが selected、本日セルに mini-cal-today、年月ラベルは 2026年11月で enabled、readout は本日の日付のまま）',
+// ★ 年月ラベルは本日の月から組み立てる（日付が進むと 2026年11月 は古くなる＝今日基準で実測）
+const todayMonthLabelC1 = today.slice(0, 4) + '年' + Number(today.slice(5, 7)) + '月';
+check('C キーでミニカレンダーが開く（今月の日数ぶんだけの日ボタン、中心日セルが selected、本日セルに mini-cal-today、年月ラベルは本日月で enabled、readout は本日の日付のまま）',
   c1.calOpen === true && c1.calDayBtns === daysInMonth(year, month) && c1.calSelected === today && c1.calToday === true
-  && c1.menuBtnDisabled === false && /^2026年11月\s*$/u.test(String(c1.monthLabel))
+  && c1.menuBtnDisabled === false && String(c1.monthLabel).trim() === todayMonthLabelC1
   && String(c1.readoutText).startsWith(mmdd(today)),
   { calOpen: c1.calOpen, calDayBtns: c1.calDayBtns, calSelected: c1.calSelected, calToday: c1.calToday, monthLabel: c1.monthLabel, menuBtnDisabled: c1.menuBtnDisabled });
 
@@ -775,37 +777,38 @@ check('C キーでミニカレンダーが開く（メニューは閉じ、今�
 
 await openMenu();
 const m1 = await snapshot(page);
-check('年月選択ボタンでメニューが開く（年ラベルはアンカーの年 2026年、月ボタン12個、現在月 11月に aria-current、readout と center は据えたまま、ラベルボタン aria-expanded="true"）',
+check('年月選択ボタンでメニューが開く（年ラベルはアンカーの年、月ボタン12個、本月に aria-current、readout と center は据えたまま、ラベルボタン aria-expanded="true"）',
   m1.calOpen && m1.menuOpen && m1.monthLabel === todayMonthLabel &&
   m1.menuYearLabel === year + '年' && m1.menuMonthBtns === 12 &&
   m1.menuCurrent === month + 1 && m1.centerDate === today &&
   m1.menuBtnExpanded === 'true', m1);
 
-// 2026年を ‹ 1回（2025年）→ 3月（data-menu-month="2"）へ
+// 2026年を ‹ 1回（前年）→ 3月（data-menu-month="2"）へ
 await chooseYear(-1);
 await chooseMonth(2);
 const m2 = await snapshot(page);
-check('2025年3月を選ぶ（ラベルが 2025年3月 になり、readout の日付（2026-11-10）は据える、メニューは閉じる）',
-  m2.monthLabel === '2025年3月' && m2.calOpen && m2.menuOpen === false &&
+const prevYearMarch = `${year - 1}年3月`;
+check('前年3月を選ぶ（ラベルが前年3月になり、readout の日付（本日）は据える、メニューは閉じる）',
+  m2.monthLabel === prevYearMarch && m2.calOpen && m2.menuOpen === false &&
   m2.centerDate === today && m2.menuBtnExpanded === 'false', m2);
 
 await pickToday();
 const m3 = await snapshot(page);
-check('年月選択の「本日へ」（readout と center は本日のまま、カレンダーは開いたまま、アンカーのラベルは 2025年3月、メニューは閉じる）',
-  m3.centerDate === today && m3.calOpen === true && m3.monthLabel === '2025年3月' &&
+check('年月選択の「本日へ」（readout と center は本日のまま、カレンダーは開いたまま、アンカーのラベルは前年3月、メニューは閉じる）',
+  m3.centerDate === today && m3.calOpen === true && m3.monthLabel === prevYearMarch &&
   m3.menuOpen === false && m3.menuBtnExpanded === 'false', m3);
 
 // C キーで閉じる
 await press(page, 'c');
 const m4 = await snapshot(page);
-check('C キーでミニカレンダーが閉じる（center は本日のまま、ラベルは 2025年3月、ラベルボタンは aria-expanded=false で enabled）',
-  m4.calOpen === false && m4.centerDate === today && m4.monthLabel === '2025年3月' &&
+check('C キーでミニカレンダーが閉じる（center は本日のまま、ラベルは前年3月、ラベルボタンは aria-expanded=false で enabled）',
+  m4.calOpen === false && m4.centerDate === today && m4.monthLabel === prevYearMarch &&
   m4.menuBtnExpanded === 'false' && m4.menuBtnDisabled === false, m4);
 
 // 中心日クリックもミニカレンダーのトグル（開く・閉じる）
 await openCal();
 const m5 = await snapshot(page);
-check('中心日クリックでミニカレンダーが開く（アンカーは本日へリセットされ、ラベルは本日月 2026年11月、center は本日のまま、30日ぶんのセル、今日が選択セル）',
+check('中心日クリックでミニカレンダーが開く（アンカーは本日へリセットされ、ラベルは本日月、center は本日のまま、今月ぶんセル、今日が選択セル）',
   m5.calOpen === true && m5.centerDate === today && m5.monthLabel === todayMonthLabel &&
   m5.calDayBtns === daysInMonth(year, month) && m5.calSelected === today, m5);
 
@@ -817,7 +820,7 @@ check('中心日クリックでミニカレンダーが閉じる（center は本
 // C キーで開く（ラベルは 2025年3月、center は本日のまま、メニューは閉じる）
 await press(page, 'c');
 const m7 = await snapshot(page);
-check('C キーでミニカレンダーが開く（アンカーは本日へリセットされ、ラベルは本日月 2026年11月、center は本日のまま、メニューは閉じる）',
+check('C キーでミニカレンダーが開く（アンカーは本日へリセットされ、ラベルは本日月、center は本日のまま、メニューは閉じる）',
   m7.calOpen === true && m7.centerDate === today && m7.monthLabel === todayMonthLabel && m7.menuOpen === false, m7);
 
 // ‹（前日ボタン）は1日前へ動く（月は中心日を追う。‹ › は月の移動ではない）

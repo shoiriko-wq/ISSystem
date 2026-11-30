@@ -33,6 +33,14 @@ const CHROME = process.env.CHROME_PATH || '/usr/bin/google-chrome';
 const OUT_DIR = `${import.meta.dirname}/output`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// ★ 年月ラベルの期待値は本日（JST）から組み立てる（日付が進むとハードコードした 2026年11月 は古くなる）
+const todayJst = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const todayYear = Number(todayJst.slice(0, 4));
+const todayMonth = Number(todayJst.slice(5, 7));
+const curMonthLabel = `${todayYear}年${todayMonth}月`;
+const marchLabel = `${todayYear}年3月`;
+const yearPlus2 = String(todayYear + 2);
+
 const failures = [];
 const log = (name, val) => console.log(`${name} = ${JSON.stringify(val)}`);
 const check = (name, ok, detail = null) => {
@@ -504,16 +512,20 @@ const kb = await page.evaluate(async () => {
   await sleep(300);
   out.opened = openState();
   out.focusAtOpen = focusMonth();
+  // ★ 現在月のインデックスは (base-1)%12（12月は 0 ではなく 11。base%12-1 は 12月で -1 になる）
+  out.expectFocus = (base - 1) % 12;
+  out.expectAfterArrow = (out.expectFocus + 11) % 12;
 
   const menu = document.getElementById('sched-month-menu');
-  menu.querySelector('[data-menu-month="11"]').focus();
+  menu.querySelector(`[data-menu-month="${out.expectFocus}"]`).focus();
   menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
   await sleep(120);
   out.afterArrow = focusMonth();
 
-  document.activeElement.click();
+  document.activeElement.click();  // 矢印で移動した前月を决定（base-1）
   await sleep(500);
   out.afterPick = parse(read());
+  out.expectAfterPick = base - 1;
   out.closedAfterPick = !openState();
   out.focusAfterPick = document.activeElement.id;
 
@@ -538,13 +550,13 @@ const kb = await page.evaluate(async () => {
   return out;
 });
 log('menu-keyboard', kb);
-check('键盘: ラベルクリックで開きフォーカスが現在月に当たる（←→で月ボタン間を移動）',
-  kb.opened && kb.focusAtOpen !== null && kb.afterArrow === kb.focusAtOpen
-  && kb.focusAtOpen === kb.base % 12 - 1,
-  { opened: kb.opened, focusAtOpen: kb.focusAtOpen, afterArrow: kb.afterArrow, base: kb.base });
-check('键盘: Enter相当で月を决定しラベルが更新・閉じ・フォーカスがラベルへ戻る',
-  kb.afterPick === kb.base && kb.closedAfterPick && kb.focusAfterPick === 'sched-month-menu-btn',
-  { afterPick: kb.afterPick, base: kb.base, closed: kb.closedAfterPick, focus: kb.focusAfterPick });
+check('键盘: ラベルクリックで開きフォーカスが現在月に当たる（←→で月ボタン間を移動。12月もインデックス11）',
+  kb.opened && kb.focusAtOpen !== null && kb.afterArrow === kb.expectAfterArrow
+  && kb.focusAtOpen === kb.expectFocus,
+  { opened: kb.opened, focusAtOpen: kb.focusAtOpen, afterArrow: kb.afterArrow, base: kb.base, expectFocus: kb.expectFocus });
+check('键盘: Enter相当で月を决定しラベルが更新・閉じ・フォーカスがラベルへ戻る（决定は矢印で移動した前月）',
+  kb.afterPick === kb.expectAfterPick && kb.closedAfterPick && kb.focusAfterPick === 'sched-month-menu-btn',
+  { afterPick: kb.afterPick, base: kb.base, expectAfterPick: kb.expectAfterPick, closed: kb.closedAfterPick, focus: kb.focusAfterPick });
 check('键盘: Esc でメニューが閉じ aria-expanded=false・フォーカスがラベルへ戻る',
   kb.reopened && kb.closedByEsc && kb.expandedAfterEsc === 'false' && kb.focusAfterEsc === 'sched-month-menu-btn',
   { reopened: kb.reopened, closedByEsc: kb.closedByEsc, expanded: kb.expandedAfterEsc, focus: kb.focusAfterEsc });
@@ -609,15 +621,15 @@ check('実マウス: ラベルクリックでメニューが開き、Grid は押
   m1.open && Math.abs(m1.gridTop - m0.gridTop) <= 2 && m1.fitsInCont && m1.fitsInVw && m1.items === 12,
   { gridTopBefore: m0.gridTop, gridTopAfter: m1.gridTop, open: m1.open, fitsInCont: m1.fitsInCont, fitsInVw: m1.fitsInVw });
 
-// 実マウスで 3月を選択 → 2026年3月、閉じる、ラベルへ焦点
+// 実マウスで 3月を選択 → 本年3月、閉じる、ラベルへ焦点
 await mouseClickSel('#sched-month-menu [data-menu-month="2"]');
 await sleep(1300);
 const m2 = await mstate();
 log('mouse-month-pick', m2);
 check('実マウス: 月ボタンをクリックすると表示月が切り替わり、閉じてラベルに焦点が戻る',
-  m2.label === '2026年3月' && !m2.open && m2.activeId === 'sched-month-menu-btn', m2);
+  m2.label === marchLabel && !m2.open && m2.activeId === 'sched-month-menu-btn', m2);
 
-// 実マウスで年 › を 2回 → メニューは開いたまま 2028年表示（消えない）
+// 実マウスで年 › を 2回 → メニューは開いたまま 2年進んだ年表示（消えない）
 await mouseClickSel('#sched-month-menu-btn');
 await sleep(400);
 await mouseClickSel('#sched-month-menu [data-menu-year="1"]');
@@ -626,16 +638,16 @@ await mouseClickSel('#sched-month-menu [data-menu-year="1"]');
 await sleep(350);
 const m3 = await mstate();
 log('mouse-year-next', m3);
-check('実マウス: 年 › を押すとメニューが消えず 2028年表示になる（表示月は 2026年3月）',
-  m3.open && m3.yearText === '2028' && m3.label === '2026年3月' && m3.items === 12, m3);
+check('実マウス: 年 › を押すとメニューが消えず 2年後の年表示になる（表示月は本年3月）',
+  m3.open && m3.yearText === yearPlus2 && m3.label === marchLabel && m3.items === 12, m3);
 
-// 実マウスで「今月へ」→ 2026年11月へ戻り閉じる
+// 実マウスで「今月へ」→ 本月へ戻り閉じる
 await mouseClickSel('#sched-month-menu [data-menu-today]');
 await sleep(1300);
 const m4 = await mstate();
 log('mouse-today', m4);
-check('実マウス: 「今月へ」で 2026年11月へ戻りメニューが閉じる',
-  m4.label === '2026年11月' && !m4.open, m4);
+check('実マウス: 「今月へ」で本月へ戻りメニューが閉じる',
+  m4.label === curMonthLabel && !m4.open, m4);
 
 // モバイル 390px: メニューがラベル直下・枠内に収まる（スクロールで「今月へ」が見える）
 await page.setViewport({ width: 390, height: 800 });

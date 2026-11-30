@@ -1452,6 +1452,43 @@ function renderWeatherWidget(widget, weatherObj) {
 
 }
 
+/**
+ * 天気モーダルの地域表示（見出し・気象庁リンク・ウィジェット title）をサーバー設定値へ揃える。
+ * 値は GET /api/news/weather の weather.{location,areaCode,lat,lon}（= .env の config.weather）。
+ * server が地域設定を書かない（応答に地名・コード・緯度経度を載せる）ので、UI は文字列をハードコードしない。
+ * 値が欠けた応答では静的な中立プレースホルダー（地名なし）のままにし、東京値を書かない。
+ */
+function applyWeatherLocationLabels(weatherObj) {
+  if (!weatherObj || typeof weatherObj !== 'object') return;
+
+  const location = weatherObj.location ? String(weatherObj.location) : null;
+  const areaCode = weatherObj.areaCode ? String(weatherObj.areaCode) : null;
+  const lat = Number.isFinite(weatherObj.lat) ? weatherObj.lat : null;
+  const lon = Number.isFinite(weatherObj.lon) ? weatherObj.lon : null;
+
+  const forecastHeading = document.getElementById('weather-forecast-heading');
+  if (forecastHeading && location) forecastHeading.textContent = `週間天気予報 (${location})`;
+
+  const warningHeading = document.getElementById('warning-location-heading');
+  if (warningHeading && location) warningHeading.textContent = `${location}の警報・注意報`;
+
+  const forecastLink = document.getElementById('jma-forecast-link');
+  if (forecastLink && areaCode) {
+    forecastLink.href = `https://www.jma.go.jp/bosai/forecast/#area_type=class5s&area_code=${areaCode}`;
+  }
+
+  const forecastLabel = document.getElementById('jma-forecast-label');
+  if (forecastLabel && location) forecastLabel.textContent = `気象庁 ${location}の天気・警報`;
+
+  const radarLink = document.getElementById('jma-radar-link');
+  if (radarLink && lat != null && lon != null) {
+    radarLink.href = `https://www.jma.go.jp/bosai/map.html#5/${lat}/${lon}/&elem=radar`;
+  }
+
+  const widgetBtn = document.getElementById('weather-widget-btn');
+  if (widgetBtn && location) widgetBtn.title = `クリックして${location}の週間予報・防災情報を見る`;
+}
+
 
 export async function fetchWeatherData() {
 
@@ -1497,7 +1534,7 @@ export async function fetchWeatherData() {
 
         if (warningEl) {
 
-          warningEl.textContent = weatherObj.warning ? weatherObj.warning.text : '現在、東京都周辺に特段の警報・注意報は発令されていません。';
+          warningEl.textContent = weatherObj.warning ? weatherObj.warning.text : `現在、${weatherObj.location || '地域'}周辺に特段の警報・注意報は発令されていません。`;
 
         }
 
@@ -1519,7 +1556,7 @@ export async function fetchWeatherData() {
 
         if (disasterEl) {
 
-          disasterEl.textContent = weatherObj.disaster ? weatherObj.disaster.text : '現在、関東地方に影響を与える台風や大規模地震の発生情報はありません。';
+          disasterEl.textContent = weatherObj.disaster ? weatherObj.disaster.text : `現在、${weatherObj.location || '地域'}に影響を与える台風や大規模地震の発生情報はありません。`;
 
         }
 
@@ -1536,6 +1573,8 @@ export async function fetchWeatherData() {
         // 週間予報 (キャッシュ更新して差分描画)
 
         cachedWeatherObj = weatherObj;
+
+        applyWeatherLocationLabels(weatherObj);
 
         renderWeatherGrid(weatherObj);
 
@@ -1575,7 +1614,7 @@ export async function fetchWeatherData() {
 
     widget.style.cursor = 'pointer';
 
-    widget.title = 'クリックして東京都の週間予報・防災情報を見る';
+    widget.title = 'クリックして週間予報・防災情報を見る';
 
     widget.addEventListener('click', () => {
 
@@ -1596,6 +1635,8 @@ export async function fetchWeatherData() {
      const weatherObj = data && data.weather;
 
      if (weatherObj) cachedWeatherObj = weatherObj;
+
+     if (weatherObj) applyWeatherLocationLabels(weatherObj);
 
      renderWeatherWidget(widget, weatherObj);
 
