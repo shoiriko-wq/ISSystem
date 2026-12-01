@@ -11,7 +11,7 @@ import { ApiError } from '../middlewares/error.middleware.js';
 import {
   probeImap, probeSmtp, imapFetchMessages, imapAppend, imapMarkSeen, imapSearchUids, smtpSend,
   parseMessage, buildRawMessage, imapSetKeywords, extractMessageId,
-  imapOpenInbox, imapFetchNewEnvelopes, imapFetchUnseenEnvelopePage, imapFetchBodyText, imapFetchAttachmentBytes,
+  imapOpenInbox, imapFetchNewEnvelopes, imapFetchUnseenEnvelopePage, imapFetchLatestEnvelopePage, imapFetchBodyText, imapFetchAttachmentBytes,
   imapMoveMessage, imapDeleteMessage, imapUnflagDeleted,
   imapSearchAllUids, imapFetchEnvelopePage,
   normalizeTlsMode, DEFAULT_TIMEOUT_MS,
@@ -191,6 +191,7 @@ const probes = {
   openInbox: imapOpenInbox,
   newEnvelopes: imapFetchNewEnvelopes,
   unseenEnvelopePage: imapFetchUnseenEnvelopePage,
+  latestEnvelopePage: imapFetchLatestEnvelopePage,
   bodyText: imapFetchBodyText,
   attachmentBytes: imapFetchAttachmentBytes,
   move: imapMoveMessage,
@@ -216,6 +217,7 @@ export function setProbeOverrides(overrides = {}) {
   probes.openInbox = overrides.openInbox ?? imapOpenInbox;
   probes.newEnvelopes = overrides.newEnvelopes ?? imapFetchNewEnvelopes;
   probes.unseenEnvelopePage = overrides.unseenEnvelopePage ?? imapFetchUnseenEnvelopePage;
+  probes.latestEnvelopePage = overrides.latestEnvelopePage ?? imapFetchLatestEnvelopePage;
   probes.bodyText = overrides.bodyText ?? imapFetchBodyText;
   probes.attachmentBytes = overrides.attachmentBytes ?? imapFetchAttachmentBytes;
   probes.move = overrides.move ?? imapMoveMessage;
@@ -398,6 +400,16 @@ export const mailService = {
         display_name: saved.display_name,
       }),
     });
+
+    // 保存直後に常時接続 (IMAP IDLE) を開き、受信箱の最新1ページを直ちに受信する (cron の30秒照合を待たせない)
+    dropWatchForAccount(saved.id);
+    try {
+      await ensureActiveWatchForUser(user.id, pollState.io);
+      console.log(`[Mail:save] account=${saved.id} 保存直後に常時接続と受信箱 prime を試みました (watch=${pollState.watch.size})`);
+    } catch (err) {
+      // IMAP に届かなくても設定保存は成功している (常時接続は cron の照合でやり直す)
+      console.warn(`[Mail:save] 保存直後の常時接続開始に失敗しました: ${err.message}`);
+    }
 
     return toView(saved);
   },
@@ -949,6 +961,11 @@ export const mailService = {
     return dropWatchForUser(userId);
   },
 
+  /** 1アカウントの常時接続セッションだけ閉じる (設定保存後にパスワード変更で開き直す) */
+  dropWatchForAccount(accountId) {
+    return dropWatchForAccount(accountId);
+  },
+
   /** cron 照合フック (activeSyncMs ごと。IMAP 取得はせず接続集合のみ照合) */
   async reconcileActiveWatchCron(io) {
     return reconcileActiveWatchCron(io);
@@ -1465,6 +1482,7 @@ async function ingestNewEnvelopes(watch, envelopes, io = pollState.io, opts = {}
       subject: env.subject,
       attachments: env.attachments,
       html_stripped: env.is_html,
+      is_read: env.seen === true ? 1 : 0,
       received_at: env.date,
     });
     if (saved) added.push(saved);
@@ -1488,19 +1506,25 @@ async function ingestNewEnvelopes(watch, envelopes, io = pollState.io, opts = {}
 }
 
 /**
- * ログイン (socket connect) 直後の prime: 受信箱の未読ヘッダを「最新1ページ分」だけ DB へ幂等保存し、
+ * ログイン (socket connect)・設定保存直後の prime: 受信箱のヘッダを「最新1ページ分」だけ DB へ幂等保存し、
  * prime: true の mail:new_messages をそのユーザへ1回だけ通知する。本文は取得しない。
- * 受信箱が空・DB が IMAP履歴上限 (IMAP_HISTORY_CAP) に達している場合は何もしない。失敗は受信を止めない。
+ * DB キャッシュが空 (初回ログイン・IMAPデータ消去後) は IMAP の最新1ページ（既読を含む）を、
+ * キャッシュがあるのは未読の最新1ページだけ飲む。cron の自発再接続では呼ばない。受信箱が空・
+ * DB が IMAP履歴上限 (IMAP_HISTORY_CAP) に達している場合は何もしない。失敗は受信を止めない。
  */
-async function primeUnseenHeaders(watch, io = pollState.io) {
+async function primeInboxHeaders(watch, io = pollState.io) {
   if (!watch.connected || !watch.session || watch.exists <= 0) return { skipped: true, saved: 0 };
   const stored = await mailModel.countMessages(watch.accountId, 'inbox');
   const room = IMAP_HISTORY_CAP - stored;
   if (room <= 0) return { skipped: true, saved: 0 };
   const limit = Math.min(IMAP_PAGE_SIZE, room);
-  const envelopes = await probes.unseenEnvelopePage(watch.session, limit);
+  const mode = stored === 0 ? 'latest' : 'unseen'; // 初回は既読も含む最新1ページを飲む
+  const envelopes = stored === 0
+    ? await probes.latestEnvelopePage(watch.session, limit)
+    : await probes.unseenEnvelopePage(watch.session, limit);
   const saved = await ingestNewEnvelopes(watch, envelopes, io, { prime: true });
-  return { skipped: false, saved };
+  console.log(`[Mail:prime] account=${watch.accountId} mode=${mode} stored=${stored} fetched=${envelopes.length} saved=${saved}`);
+  return { skipped: false, saved, mode };
 }
 
 /** 常時接続セッションを再接続 (logout → imapOpenInbox でベースライン maxUid を取り直す → IDLE 開始) */
@@ -1520,6 +1544,8 @@ async function reconnectWatch(watch, io = pollState.io) {
     watch.failures = 0;
     watch.reconnectAt = Date.now() + randReconnectMs();
     watch.idleTag = await watch.session.idleStart();
+    const mins = ((watch.reconnectAt - Date.now()) / 60000).toFixed(1);
+    console.log(`[Mail:idle] account=${watch.accountId} IDLE 開始 (exists=${watch.exists} uidNext=${watch.uidNext} maxUid=${watch.maxUid}) 次回再接続 +${mins}分`);
     return true;
   } catch (_err) {
     watch.failures = (watch.failures || 0) + 1;
@@ -1527,8 +1553,10 @@ async function reconnectWatch(watch, io = pollState.io) {
     if (watch.failures >= (config.mail?.pollMaxFailures ?? 5)) {
       watch.closed = true;
       watch.reconnectAt = Date.now() + 30 * 60 * 1000; // 到達不能アカウントの自動再開は約30分後
+      console.warn(`[Mail:idle] account=${watch.accountId} の接続が到達不能 (failures=${watch.failures})。自動再開は約30分後: ${_err.message}`);
     } else {
       watch.reconnectAt = Date.now() + backoff;
+      console.warn(`[Mail:idle] account=${watch.accountId} の接続に失敗 (failures=${watch.failures})。再接続 +${Math.round(backoff / 1000)}秒: ${_err.message}`);
     }
     return false;
   }
@@ -1614,14 +1642,26 @@ async function ensureActiveWatchForUser(userId, io = pollState.io) {
     pollState.watch.set(row.id, watch);
     const ok = await reconnectWatch(watch, io);
     if (ok && !watch.closed) {
+      console.log(`[Mail:watch] user=${userId} account=${row.id} の常時接続 (IMAP IDLE) を開始しました (exists=${watch.exists} uidNext=${watch.uidNext} maxUid=${watch.maxUid})`);
       try {
-        await primeUnseenHeaders(watch, io);
+        await primeInboxHeaders(watch, io);
       } catch (_err) {
-        // prime (ログイン直後の未読1ページ取得) の失敗は常時受信を止めない
+        // prime (ログイン・設定保存直後の受信箱1ページ取得) の失敗は常時受信を止めない
+        console.warn(`[Mail:prime] account=${row.id} の prime に失敗しました: ${_err.message}`);
       }
       if (!watch.closed) runWatchLoop(watch, io);
     }
   }
+}
+
+/** 1アカウントの常時接続セッションだけ閉じる (設定保存でパスワードが変わったら新しい接続を開き直す) */
+function dropWatchForAccount(accountId) {
+  const watch = pollState.watch.get(String(accountId));
+  if (!watch) return { dropped: [] };
+  watch.closed = true;
+  try { watch.session?.logout(); } catch { /* 切断済みなら無視 */ }
+  pollState.watch.delete(String(accountId));
+  return { dropped: [String(accountId)] };
 }
 
 /** ユーザの disconnect: そのユーザのアカウント全常時接続セッションをログアウトし削除する (2〜3秒で不要) */

@@ -1140,9 +1140,16 @@ check('未設定でパスワード無しテストは「パスワードが必要�
   noPass.toasts.some((t) => t.includes('接続テストにはメールパスワードが必要です')) &&
   noPass.hasForm === true && noPass.testResultText === '',
   { toasts: noPass.toasts.slice(-1), hasForm: noPass.hasForm, testResultText: noPass.testResultText.slice(0, 40) });
-await page.evaluate(() => { document.getElementById('mail-setup-password').value = 'ui-secret-789'; });
+await page.evaluate(() => {
+  document.getElementById('mail-setup-password').value = 'ui-secret-789';
+  // 到達不能ホストをフォーム値として与える（.env の実ホストだと TCP タイムアウトで結果パネルが遅れる）
+  document.getElementById('mail-setup-imap-host').value = 'imap.issystem.example';
+  document.getElementById('mail-setup-imap-port').value = '993';
+  document.getElementById('mail-setup-smtp-host').value = 'smtp.issystem.example';
+  document.getElementById('mail-setup-smtp-port').value = '465';
+});
 await page.click('#mail-btn-test-form');
-await sleep(2400);
+await sleep(3000);
 const unsetting = await snapshot(page);
 check('未設定でもフォーム値の接続テストは結果パネルがメール設定メニューに出る（状態バッヂは出ない）',
   unsetting.hasForm === true && unsetting.hasInbox === false && unsetting.resultInSettings === true &&

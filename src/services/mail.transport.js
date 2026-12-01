@@ -999,6 +999,18 @@ export async function imapFetchUnseenEnvelopePage(session, limit = 50) {
   return await session.fetchEnvelopesByUids(picks);
 }
 
+/**
+ * 常時接続セッションの受信箱のヘッダだけを「最新 limit 件」取得する (DB キャッシュが空のログイン直後の prime 用)。
+ * UID SEARCH ALL の末尾 limit 件だけを UID FETCH で読む。既読も含むので「再取得」を待たずに一覧が出ます。
+ */
+export async function imapFetchLatestEnvelopePage(session, limit = 50) {
+  if (!session || typeof session.uidSearchAll !== 'function' || typeof session.fetchEnvelopesByUids !== 'function') return [];
+  const uids = await session.uidSearchAll();
+  if (!uids.length) return [];
+  const picks = uids.slice(-Math.max(1, Number(limit) || 50));
+  return await session.fetchEnvelopesByUids(picks);
+}
+
 /** 常時接続セッションで 1UID の本文テキスト (text/plain 優先、無ければ HTML をタグ除去) を取得する */
 export async function imapFetchBodyText(session, uid) {
   return await session.fetchBodyText(uid);
@@ -1221,4 +1233,4 @@ export async function smtpSend({ host, port, tlsMode, user, password, from, to, 
   }
 }
 
-export default { probeImap, probeSmtp, imapFetchMessages, imapAppend, imapMarkSeen, smtpSend, parseMessage, buildRawMessage, imapSetKeywords, extractMessageId, imapFetchUnseenEnvelopePage };
+export default { probeImap, probeSmtp, imapFetchMessages, imapAppend, imapMarkSeen, smtpSend, parseMessage, buildRawMessage, imapSetKeywords, extractMessageId, imapFetchUnseenEnvelopePage, imapFetchLatestEnvelopePage };

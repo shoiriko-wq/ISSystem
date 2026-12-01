@@ -46,6 +46,9 @@ t*.txt
 vd*.txt
 api*.txt
 mail-*.txt
+cl*.txt
+srv*.txt
+done*.txt
 health.json
 audit-resolve.json
 # 稼働中のローカル運用データ（学校固有の実データ・メールキャッシュ・稼働ログはGitに入れない）

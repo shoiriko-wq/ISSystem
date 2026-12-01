@@ -527,10 +527,11 @@ describe('Mail 受信ボックス (inbox/refresh)', () => {
     const emitted = [];
     return { emitted, to(room) { return { room, emit(event, payload) { emitted.push({ room, event, payload }); } } } };
   };
-  const counters = { openInbox: 0, newEnvelopes: 0, newUnseenPage: 0, searchAll: 0, envelopePage: 0, bodyText: 0, attachmentBytes: 0 };
+  const counters = { openInbox: 0, newEnvelopes: 0, newUnseenPage: 0, latestPage: 0, searchAll: 0, envelopePage: 0, bodyText: 0, attachmentBytes: 0 };
   const state = { exists: 0, uidNext: 1, maxUid: 0, lineQueue: [], envelopeQueue: {}, body: {}, attachment: {}, counters };
-  const env = (uid, subject) => ({
+  const env = (uid, subject, seen = false) => ({
     uid: String(uid),
+    seen,
     sender_name: '山田 太郎',
     sender_email: 'yamada@issystem.example',
     subject,
@@ -542,6 +543,7 @@ describe('Mail 受信ボックス (inbox/refresh)', () => {
   const harnessOpenInbox = harness.openInbox;
   const harnessNewEnvelopes = harness.newEnvelopes;
   const harnessUnseenPage = harness.newUnseenEnvelopePage;
+  const harnessLatestPage = harness.newLatestEnvelopePage;
   const harnessSearchAll = harness.newSearchAll;
   const harnessEnvelopePage = harness.newEnvelopePageByUids;
   const harnessBodyText = harness.bodyText;
@@ -895,6 +897,86 @@ describe('Mail 受信ボックス (inbox/refresh)', () => {
       expect(reuse.body.fetched).toBe(0);
       expect(counters.searchAll).toBe(searchForReuse + 1);
       expect(counters.openInbox).toBe(openForReuse); // 単発ログインの再接続をしない (常時 IDLE を再利用)
+      mailService.dropWatchForUser(userId);
+      onlineUserIds.delete(userId);
+    });
+
+    /**
+     * メール接続設定の保存 (POST /api/mail/account) は cron の30秒照合を待たずに常時接続 (IMAP IDLE) を開き、
+     * 受信箱の最新1ページを直ちに DB へ受信する (saveAccount が保存直後に ensureActiveWatchForUser を呼ぶ)。
+     * クライアントは保存応答後の loadMailData() で受信箱を表示できる (=「再取得」を押さない)。
+     */
+    it('設定保存 (POST /api/mail/account) は cron を待たずに常時接続を開き受信箱の最新1ページを受信する', async () => {
+      setProbeOverrides({
+        openInbox: harnessOpenInbox,
+        newEnvelopes: harnessNewEnvelopes,
+        unseenEnvelopePage: harnessUnseenPage,
+        latestEnvelopePage: harnessLatestPage,
+        unflagDeleted: async () => ({ ok: true }),
+        bodyText: harnessBodyText,
+        attachmentBytes: harnessAttachmentBytes,
+      });
+      const io = makeIo();
+      mailService.resetActiveWatch();
+      onlineUserIds.add(userId);
+      // 前段のテストで DB には受信行がある (unseen 19件) → 保存直後は未読の最新1ページを飲む
+      state.exists = 2; state.uidNext = 33; state.maxUid = 30; state.lineQueue = [];
+      state.envelopeQueue = { '31': env(31, '保存直後1', false), '32': env(32, '保存直後2', true) };
+      const openBefore = counters.openInbox;
+      const unseenBefore = counters.newUnseenPage;
+      const latestBefore = counters.latestPage;
+      const bodyBefore = counters.bodyText;
+      const res = await request(app).post('/api/mail/account').set('Authorization', bearer(token)).send({ ...inboxSettings, id: accountId });
+      expect(res.statusCode).toBe(201);
+      // 保存応答が返るまでに接続を開き、未読ページを飲んでいる (cron/settle を待たない)
+      expect(counters.openInbox).toBe(openBefore + 1);
+      expect(counters.newUnseenPage).toBe(unseenBefore + 1);
+      expect(counters.latestPage).toBe(latestBefore);
+      const list = await request(app).get('/api/mail/messages?folder=inbox').set('Authorization', bearer(token));
+      expect(list.body.messages.find((m) => m.uid === '31').subject).toBe('保存直後1');
+      expect(list.body.messages.find((m) => m.uid === '31').is_read).toBe(false);
+      expect(list.body.messages.find((m) => m.uid === '32').is_read).toBe(true);
+      expect(counters.bodyText).toBe(bodyBefore); // prime はヘッダだけ (本文 IMAP 取得を増やさない)
+      mailService.dropWatchForUser(userId);
+      onlineUserIds.delete(userId);
+    });
+
+    /**
+     * 受信箱の DB キャッシュが空のログイン (初回ログイン・IMAPデータ消去後) は IMAP の最新1ページを prime する。
+     * 未読だけでなく既読も飲むので、Outlook 等で全部読んだアカウントでも「再取得」を押さずに一覧が出る。
+     */
+    it('DBキャッシュが空のログインは IMAP の最新1ページ（既読を含む）を prime して一覧を出す', async () => {
+      setProbeOverrides({
+        openInbox: harnessOpenInbox,
+        newEnvelopes: harnessNewEnvelopes,
+        unseenEnvelopePage: harnessUnseenPage,
+        latestEnvelopePage: harnessLatestPage,
+        unflagDeleted: async () => ({ ok: true }),
+        bodyText: harnessBodyText,
+        attachmentBytes: harnessAttachmentBytes,
+      });
+      const io = makeIo();
+      mailService.resetActiveWatch();
+      onlineUserIds.add(userId);
+      // IMAPデータ消去で DB キャッシュを空にする (初回ログインと同じ状態)
+      const cleared = await request(app).post('/api/mail/imap-data/clear').set('Authorization', bearer(token)).send({ folder: 'inbox' });
+      expect(cleared.statusCode).toBe(200);
+      const empty = await request(app).get('/api/mail/messages?folder=inbox').set('Authorization', bearer(token));
+      expect(empty.body.messages.length).toBe(0);
+      state.exists = 3; state.uidNext = 44; state.maxUid = 43; state.lineQueue = [];
+      state.envelopeQueue = { '41': env(41, '初回1', true), '42': env(42, '初回2', true), '43': env(43, '初回3', false) };
+      const unseenBefore = counters.newUnseenPage;
+      const latestBefore = counters.latestPage;
+      await mailService.ensureActiveWatchForUser(userId, io);
+      const prime = io.emitted.find((e) => e.event === 'mail:new_messages' && e.payload?.prime === true);
+      expect(prime.payload.added).toBe(3);
+      expect(counters.latestPage).toBe(latestBefore + 1);
+      expect(counters.newUnseenPage).toBe(unseenBefore); // 未読ページプローブは呼ばない
+      const list = await request(app).get('/api/mail/messages?folder=inbox').set('Authorization', bearer(token));
+      expect(list.body.messages.length).toBe(3);
+      expect(list.body.messages.find((m) => m.uid === '41').is_read).toBe(true);
+      expect(list.body.messages.find((m) => m.uid === '43').is_read).toBe(false);
+      expect(list.body.unread).toBe(1);
       mailService.dropWatchForUser(userId);
       onlineUserIds.delete(userId);
     });

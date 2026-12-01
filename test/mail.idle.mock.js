@@ -96,6 +96,19 @@ export function makeIdleHarness(state) {
     return out;
   };
 
+  // UID SEARCH ALL の末尾 limit 件 (DB キャッシュが空のログイン直後の prime。既読も含む)
+  const newLatestEnvelopePage = async (_session, limit = 50) => {
+    counters.latestPage = (counters.latestPage ?? 0) + 1;
+    const keys = Object.keys(state.envelopeQueue).map(Number).sort((a, b) => a - b);
+    const picks = keys.slice(-Math.max(1, Number(limit)));
+    const out = picks.map((u) => state.envelopeQueue[String(u)]);
+    const consumed = new Set(picks);
+    state.envelopeQueue = Object.fromEntries(
+      Object.entries(state.envelopeQueue).filter(([k]) => !consumed.has(Number(k)))
+    );
+    return out;
+  };
+
   const bodyText = async (_session, uid) => {
     counters.bodyText = (counters.bodyText ?? 0) + 1;
     const entry = state.body[String(uid)];
@@ -122,7 +135,7 @@ export function makeIdleHarness(state) {
   };
 
   return {
-    openInbox, newEnvelopes, newUnseenEnvelopePage, newSearchAll, newEnvelopePageByUids,
+    openInbox, newEnvelopes, newUnseenEnvelopePage, newLatestEnvelopePage, newSearchAll, newEnvelopePageByUids,
     bodyText, attachmentBytes,
   };
 }
