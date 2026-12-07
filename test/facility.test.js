@@ -94,6 +94,53 @@ describe('Facility Reservation API (/api/facilities)', () => {
     const res = await request(app).get('/api/facilities/month-counts?date=2026-10-15');
     expect(res.statusCode).toBe(401);
   });
+
+  it('GET /api/facilities/month-counts - category はそのカテゴリの予約だけ数える（ミニカレンダーの ● 追従）', async () => {
+    const date = '2027-04-15';
+    const gym = await request(app).post('/api/facilities').set('Authorization', bearer(token))
+      .send({ name: 'Jest件数体育館室', category: 'GYM' });
+    const lab = await request(app).post('/api/facilities').set('Authorization', bearer(token))
+      .send({ name: 'Jest件数工作室', category: 'LAB' });
+    expect(gym.statusCode).toBe(201);
+    expect(lab.statusCode).toBe(201);
+    const gymId = pickId(gym.body);
+    const labId = pickId(lab.body);
+
+    const books = [];
+    for (const [fid, title] of [[gymId, 'Jest件数GYM'], [labId, 'Jest件数LAB']]) {
+      const book = await request(app).post('/api/facilities/reservations').set('Authorization', bearer(token))
+        .send({ facility_id: fid, title, target_date: date, start_time: '09:00', end_time: '10:00' });
+      expect(book.statusCode).toBe(201);
+      books.push(pickId(book.body));
+    }
+
+    const all = await request(app).get(`/api/facilities/month-counts?date=${date}`).set('Authorization', bearer(token));
+    expect(all.body.counts[date]).toBe(2);
+
+    const gymCounts = await request(app)
+      .get(`/api/facilities/month-counts?date=${date}&category=GYM`).set('Authorization', bearer(token));
+    expect(gymCounts.body.counts[date]).toBe(1);
+
+    const labCounts = await request(app)
+      .get(`/api/facilities/month-counts?date=${date}&category=lab`).set('Authorization', bearer(token));
+    expect(labCounts.body.counts[date]).toBe(1);   // 小文字 category も大文字へ正規化
+
+    const none = await request(app)
+      .get(`/api/facilities/month-counts?date=${date}&category=VEHICLE`).set('Authorization', bearer(token));
+    expect(none.body.counts[date]).toBeUndefined();
+
+    // 後片付け (件数・施設を残さない)
+    for (const rid of books) {
+      const del = await request(app).delete(`/api/facilities/reservations/${rid}`).set('Authorization', bearer(token));
+      expect(del.statusCode).toBe(200);
+    }
+    for (const fid of [gymId, labId]) {
+      const del = await request(app).delete(`/api/facilities/${fid}`).set('Authorization', bearer(token));
+      expect(del.statusCode).toBe(200);
+    }
+    const after = await request(app).get(`/api/facilities/month-counts?date=${date}`).set('Authorization', bearer(token));
+    expect(after.body.counts[date] || 0).toBe(0);
+  });
   it('POST /api/facilities/reservations - 予約を作成できること', async () => {
     const res = await request(app)
       .post('/api/facilities/reservations')
@@ -306,6 +353,208 @@ describe('Facility Reservation API (/api/facilities)', () => {
       const res = await request(app)
         .delete('/api/facilities/does-not-exist')
         .set('Authorization', bearer(token));
+      expect(res.statusCode).toBe(404);
+    });
+  });
+
+  describe('施設カテゴリマスタ (タブ閲覧は全教職員、追加・削除は ADMIN のみ)', () => {
+    const CAT_NAME = 'Jest検証カテゴリ';       // ASCII が残る名 → code は slug (JEST)
+    const CAT_NAME_JP = '検証のみのカテゴリ';    // 日本語のみ → code は CAT_n 采番
+    const CAT_FACILITY = 'Jestカテゴリ確認部屋';
+    let adminToken = null;
+    let teacherToken = null;
+    let createdCode = null;
+    let createdCodeJp = null;
+
+    beforeAll(async () => {
+      adminToken = await loginToken(app, { staff_code: 'T2026000', password: 'password123' });
+      teacherToken = await loginToken(app, { staff_code: 'T2026002', password: 'password123' });
+
+      // 前回の失敗で残った検証用カテゴリ・施設を撤去する (テストは状態を持ち越さない)
+      const cats = await request(app).get('/api/facilities/categories').set('Authorization', bearer(adminToken));
+      for (const row of cats.body.categories) {
+        if (row.name === CAT_NAME || row.name === CAT_NAME_JP) {
+          await request(app).delete(`/api/facilities/categories/${row.code}`).set('Authorization', bearer(adminToken));
+        }
+      }
+      const facs = await request(app).get('/api/facilities').set('Authorization', bearer(token));
+      for (const fac of facs.body.facilities) {
+        if (fac.name === CAT_FACILITY) {
+          await request(app).delete(`/api/facilities/${fac.id}`).set('Authorization', bearer(token));
+        }
+      }
+    });
+
+    it('GET /api/facilities/categories - 全教職員がカテゴリタブの行を取得できる', async () => {
+      const kyomuRes = await request(app).get('/api/facilities/categories').set('Authorization', bearer(token));
+      const teacherRes = await request(app).get('/api/facilities/categories').set('Authorization', bearer(teacherToken));
+      expect(kyomuRes.statusCode).toBe(200);
+      expect(teacherRes.statusCode).toBe(200);
+      expect(kyomuRes.body.success).toBe(true);
+      expect(kyomuRes.body.count).toBeGreaterThanOrEqual(10);
+
+      const codes = kyomuRes.body.categories.map((c) => c.code);
+      expect(codes).toContain('ROOM');
+      expect(codes).toContain('OTHER');
+      // code は英大文字キー、並びは sort_order 順 (カテゴリタブの表示順)
+      expect(codes.every((c) => /^[A-Z][A-Z0-9_]*$/.test(c))).toBe(true);
+      const sorts = kyomuRes.body.categories.map((c) => Number(c.sort_order));
+      expect(sorts).toEqual([...sorts].sort((a, b) => a - b));
+
+      // 各カテゴリの施設数 (タブの件数バッジ) の合計は施設一覧の件数と一致する
+      const list = await request(app).get('/api/facilities').set('Authorization', bearer(token));
+      const sum = kyomuRes.body.categories.reduce((s, c) => s + Number(c.facility_count), 0);
+      expect(sum).toBe(list.body.count);
+    });
+
+    it('GET /api/facilities/categories - トークンなしでは 401', async () => {
+      const res = await request(app).get('/api/facilities/categories');
+      expect(res.statusCode).toBe(401);
+    });
+
+    it('POST /api/facilities/categories - ADMIN はカテゴリを追加できる (code は slug / 日本語のみ名は CAT_n)', async () => {
+      const res = await request(app)
+        .post('/api/facilities/categories')
+        .set('Authorization', bearer(adminToken))
+        .send({ name: CAT_NAME });
+      expect(res.statusCode).toBe(201);
+      expect(res.body.success).toBe(true);
+      expect(res.body.category.name).toBe(CAT_NAME);
+      // 表示名に ASCII が残る名は slug コード、日本語のみの名は CAT_n へ采番する
+      expect(res.body.category.code).toBe('JEST');
+      createdCode = res.body.category.code;
+
+      const jp = await request(app)
+        .post('/api/facilities/categories')
+        .set('Authorization', bearer(adminToken))
+        .send({ name: CAT_NAME_JP });
+      expect(jp.statusCode).toBe(201);
+      expect(jp.body.category.code).toMatch(/^CAT_\d+$/);
+      createdCodeJp = jp.body.category.code;
+
+      const after = await request(app).get('/api/facilities/categories').set('Authorization', bearer(token));
+      const codes = after.body.categories.map((c) => c.code);
+      expect(codes).toContain(createdCode);
+      expect(codes).toContain(createdCodeJp);
+    });
+
+    it('POST /api/facilities/categories - ADMIN 以外 (KYOMU・TEACHER) は 403', async () => {
+      const kyomuRes = await request(app)
+        .post('/api/facilities/categories')
+        .set('Authorization', bearer(token))
+        .send({ name: 'Jest権限確認カテゴリ' });
+      expect(kyomuRes.statusCode).toBe(403);
+      // ルート側の requireAdminRole が先に 403 を返す (service の ADMIN ガードは二重防衛)
+      expect(kyomuRes.body.message).toContain('権限');
+
+      const teacherRes = await request(app)
+        .post('/api/facilities/categories')
+        .set('Authorization', bearer(teacherToken))
+        .send({ name: 'Jest権限確認カテゴリ' });
+      expect(teacherRes.statusCode).toBe(403);
+    });
+
+    it('POST /api/facilities/categories - 同名・code 既存は 409、空名・名前長は 400。code がキー形で無い名前は自動導出', async () => {
+      const dupName = await request(app)
+        .post('/api/facilities/categories')
+        .set('Authorization', bearer(adminToken))
+        .send({ name: '教室' });
+      expect(dupName.statusCode).toBe(409);
+
+      const dupCode = await request(app)
+        .post('/api/facilities/categories')
+        .set('Authorization', bearer(adminToken))
+        .send({ name: 'Jestコード確認', code: 'ROOM' });
+      expect(dupCode.statusCode).toBe(409);
+
+      const emptyName = await request(app)
+        .post('/api/facilities/categories')
+        .set('Authorization', bearer(adminToken))
+        .send({ name: '   ' });
+      expect(emptyName.statusCode).toBe(400);
+
+      const longName = await request(app)
+        .post('/api/facilities/categories')
+        .set('Authorization', bearer(adminToken))
+        .send({ name: 'あ'.repeat(21) });
+      expect(longName.statusCode).toBe(400);
+
+      // code がキー形で無い (前端は code = 表示名を送る) は 400 不問 → 表示名から自動導出 (slug か CAT_n)
+      const looseCode = await request(app)
+        .post('/api/facilities/categories')
+        .set('Authorization', bearer(adminToken))
+        .send({ name: 'Jest英字確認', code: 'bad code' });
+      expect(looseCode.statusCode).toBe(201);
+      expect(looseCode.body.category.name).toBe('Jest英字確認');
+      expect(looseCode.body.category.code).toMatch(/^(JEST[A-Z0-9_]*|CAT_\d+)$/);
+
+      // 後片付け (自動導出で作ったカテゴリは残さない)
+      const cleanup = await request(app)
+        .delete(`/api/facilities/categories/${looseCode.body.category.code}`)
+        .set('Authorization', bearer(adminToken));
+      expect(cleanup.statusCode).toBe(200);
+    });
+
+    it('POST /api/facilities - 登録済みの新カテゴリで施設を追加でき、facility_count へ反映される', async () => {
+      const res = await request(app)
+        .post('/api/facilities')
+        .set('Authorization', bearer(token))
+        .send({ name: CAT_FACILITY, category: createdCode });
+      expect(res.statusCode).toBe(201);
+      expect(res.body.facility.category).toBe(createdCode);
+
+      const cats = await request(app).get('/api/facilities/categories').set('Authorization', bearer(token));
+      const row = cats.body.categories.find((c) => c.code === createdCode);
+      expect(Number(row.facility_count)).toBe(1);
+
+      const removed = await request(app)
+        .delete(`/api/facilities/${res.body.facility.id}`)
+        .set('Authorization', bearer(token));
+      expect(removed.statusCode).toBe(200);
+    });
+
+    it('DELETE /api/facilities/categories/:code - 施設が残るカテゴリは 409 (削除ガード)', async () => {
+      const blocked = await request(app)
+        .delete('/api/facilities/categories/ROOM')
+        .set('Authorization', bearer(adminToken));
+      expect(blocked.statusCode).toBe(409);
+      expect(blocked.body.success).toBe(false);
+      expect(blocked.body.message).toContain('削除できません');
+    });
+
+    it('DELETE /api/facilities/categories/:code - ADMIN 以外は 403、ADMIN は空カテゴリを削除できる', async () => {
+      const kyomuDel = await request(app)
+        .delete(`/api/facilities/categories/${createdCode}`)
+        .set('Authorization', bearer(token));
+      expect(kyomuDel.statusCode).toBe(403);
+
+      const teacherDel = await request(app)
+        .delete(`/api/facilities/categories/${createdCode}`)
+        .set('Authorization', bearer(teacherToken));
+      expect(teacherDel.statusCode).toBe(403);
+
+      const adminJpDel = await request(app)
+        .delete(`/api/facilities/categories/${createdCodeJp}`)
+        .set('Authorization', bearer(adminToken));
+      expect(adminJpDel.statusCode).toBe(200);
+      expect(adminJpDel.body.success).toBe(true);
+
+      const adminDel = await request(app)
+        .delete(`/api/facilities/categories/${createdCode}`)
+        .set('Authorization', bearer(adminToken));
+      expect(adminDel.statusCode).toBe(200);
+      expect(adminDel.body.success).toBe(true);
+
+      const after = await request(app).get('/api/facilities/categories').set('Authorization', bearer(token));
+      const codes = after.body.categories.map((c) => c.code);
+      expect(codes).not.toContain(createdCode);
+      expect(codes).not.toContain(createdCodeJp);
+    });
+
+    it('DELETE /api/facilities/categories/:code - 存在しないカテゴリは 404', async () => {
+      const res = await request(app)
+        .delete('/api/facilities/categories/NOT_EXIST')
+        .set('Authorization', bearer(adminToken));
       expect(res.statusCode).toBe(404);
     });
   });

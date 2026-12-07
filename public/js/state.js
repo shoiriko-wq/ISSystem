@@ -8,12 +8,15 @@ import { APP_CONFIG } from './config.js';
 const storedToken = localStorage.getItem(APP_CONFIG.STORAGE_KEYS.AUTH_TOKEN);
 const storedUser = localStorage.getItem(APP_CONFIG.STORAGE_KEYS.USER_DATA);
 const storedTheme = localStorage.getItem(APP_CONFIG.STORAGE_KEYS.THEME_PREF) || APP_CONFIG.DEFAULT_THEME;
+// サイズ設定（html font-size のプリセット id）。未設定は標準
+const storedSize = localStorage.getItem(APP_CONFIG.STORAGE_KEYS.SIZE_PREF) || APP_CONFIG.DEFAULT_SIZE;
 
 // アプリケーション全体の共通ステートオブジェクト
 export const state = {
   currentUser: storedUser ? JSON.parse(storedUser) : null,
   authToken: storedToken || null,
   currentTheme: storedTheme,
+  currentSize: storedSize,
   currentTab: 'dashboard',
   isKyomuMode: storedUser ? (JSON.parse(storedUser).role === 'KYOMU') : false,
   socketConnected: false,
@@ -99,6 +102,16 @@ export function setThemeState(theme) {
   state.currentTheme = theme;
   localStorage.setItem(APP_CONFIG.STORAGE_KEYS.THEME_PREF, theme);
   notifyStateChange('currentTheme');
+}
+
+/**
+ * サイズ設定（html font-size プリセット）の更新と LocalStorage 同期
+ * @param {string} sizeId
+ */
+export function setSizeState(sizeId) {
+  state.currentSize = sizeId;
+  localStorage.setItem(APP_CONFIG.STORAGE_KEYS.SIZE_PREF, sizeId);
+  notifyStateChange('currentSize');
 }
 
 /**

@@ -6,12 +6,12 @@ import { WS_BASE_URL, APP_CONFIG } from './config.js';
 import { state, setUserSession } from './state.js';
 import { showToast, openModal } from './ui-helpers.js';
 import { switchTab } from './main.js';
-import { loadReservations, loadFacilities, refreshFacilityMasterUI } from './modules/facility.module.js';
+import { loadReservations, loadFacilities, refreshFacilityMasterUI, refreshFacilityCategoryUI } from './modules/facility.module.js';
 import { loadSchedules } from './modules/schedule.module.js';
 import { loadMessages } from './modules/chat.module.js';
 import { loadSeatingData } from './modules/seating.module.js';
 import { fetchWeatherData } from './modules/dashboard.module.js';
-import { loadAbsenceSummary } from './modules/absence.module.js';
+import { isAbsenceModalOpen, refreshAbsenceLive, scheduleAbsenceLiveRefresh } from './modules/absence.module.js';
 import { loadBulletins, ingestBulletin, dropBulletin } from './modules/bulletin.module.js';
 import { loadSubjects } from './modules/subjects.module.js';
 
@@ -76,6 +76,9 @@ export const socketClient = {
         showToast('サーバーに再接続しました', 'success');
         hasDisconnected = false;
       }
+
+      // 切断中にずれた年休等・出張を最新へ追従させる（ダッシュボード表示中・モーダル開店中のみ。モーダル開店中は対象日を維持）
+      if (state.currentTab === 'dashboard' || isAbsenceModalOpen()) refreshAbsenceLive();
       if (typeof window.refreshLucideIcons === 'function') window.refreshLucideIcons();
     });
 
@@ -284,6 +287,7 @@ export const socketClient = {
       const actionText = data.action === 'create' ? '施設を新規追加'
         : data.action === 'update' ? '施設名・カテゴリを変更'
         : data.action === 'reorder' ? '施設の並び順を変更'
+        : data.action === 'category' ? '施設カテゴリを追加・削除'
         : '施設を削除';
 
       if (!isSelf) {
@@ -300,6 +304,10 @@ export const socketClient = {
         }
       } catch (err) {
         console.warn('[Socket] 施設マスタ更新の再読込に失敗:', err.message);
+      }
+      // カテゴリマスタの追加・削除はタブ・カテゴリ select も再描画する
+      if (data.action === 'category' && typeof refreshFacilityCategoryUI === 'function') {
+        await refreshFacilityCategoryUI();
       }
       if (typeof refreshFacilityMasterUI === 'function') refreshFacilityMasterUI();
     });
@@ -369,16 +377,24 @@ export const socketClient = {
       }
     });
 
-    // 10. 年休等・出張登録の更新受信 (ダッシュボード人数の即時更新)
+    // 10. 年休等・出張登録の更新受信 (ダッシュボード人数とモーダル一覧の即時更新)
+    //     server は POST / DELETE 成功時に全端末へ absence:updated を配信する（operatorId で自分の操作を判別）
     socket.on('absence:updated', (data) => {
-      const operator = data.operatorName || '教務';
-      const label = data.record_type_label || (data.record_type === 'TRIP' ? '出張' : '年休等');
-      const actionText = data.action === 'remove' ? '取消' : '登録';
+      const currentUserId = state.currentUser?.id || state.currentUser?._id;
+      const isSelf = currentUserId && data.operatorId && String(currentUserId) === String(data.operatorId);
 
-      showToast(`🗓️ ${operator} が ${data.userName || data.user_id} 教員の${label}を${actionText}しました`, 'info');
+      // 自分の操作は API 応答のトーストで既に出ているため通知を重複させない（他端末・他画面の変更だけ通知）
+      if (!isSelf) {
+        const operator = data.operatorName || '教務';
+        const label = data.record_type_label || (data.record_type === 'TRIP' ? '出張' : '年休等');
+        const actionText = data.action === 'remove' ? '取消' : '登録';
+        showToast(`🗓️ ${operator} が ${data.userName || data.user_id} 教員の${label}を${actionText}しました`, 'info');
+      }
 
-      if (state.currentTab === 'dashboard' && typeof loadAbsenceSummary === 'function') {
-        loadAbsenceSummary(data.date);
+      // ダッシュボード表示中またはモーダル開店中は最新を再取得する
+      //（開店中は現在選んでいる対象日を維持し、一覧・件数・n名タイルだけ更新。入力中のフォームは書き換えない）
+      if (state.currentTab === 'dashboard' || isAbsenceModalOpen()) {
+        scheduleAbsenceLiveRefresh();
       }
     });
 

@@ -3,12 +3,13 @@
  * 施設・備品マスター管理・重複防止時間重複計算バリデーション・予約作成 & キャンセル
  */
 
-import facilityModel from '../models/facility.model.js';
+import facilityModel, { DEFAULT_FACILITY_CATEGORIES } from '../models/facility.model.js';
 import auditModel from '../models/audit.model.js';
 import { ApiError } from '../middlewares/error.middleware.js';
 
 /** 施設名・カテゴリの制約 (マスタ管理用) */
 const FACILITY_NAME_MAX = 30;
+const FACILITY_CATEGORY_NAME_MAX = 20;
 
 /** カテゴリキー → 表示名 (教務部マスタ管理UIのセレクトと同一) */
 export const FACILITY_CATEGORY_LABELS = {
@@ -65,6 +66,34 @@ async function ensureDefaultFacilities() {
   }
 }
 
+/**
+ * カテゴリマスタの既定行を補完する (既存 DB に facility_categories が作られていない環境対策)。
+ * テーブル自体が無い環境では警告のみで落とさない (API スモーク・既存運用を壊さない)
+ */
+async function ensureDefaultCategories() {
+  try {
+    for (const c of DEFAULT_FACILITY_CATEGORIES) {
+      if (!(await facilityModel.isFacilityCategoryRegistered(c.code))) {
+        await facilityModel.createFacilityCategory(c);
+      }
+    }
+  } catch (err) {
+    console.warn('[Facility] カテゴリマスタの補完をスキップ:', err.message);
+  }
+}
+
+/** システム管理者 (ADMIN) の判定 */
+function isSystemAdmin(user) {
+  if (!user) return false;
+  return String(user.role || '').toUpperCase() === 'ADMIN';
+}
+
+function ensureSystemAdmin(user) {
+  if (!isSystemAdmin(user)) {
+    throw new ApiError(403, '施設カテゴリの追加・削除はシステム管理者 (ADMIN) のみです。');
+  }
+}
+
 /** 教務主任権限 (KYOMU / ADMIN / is_kyomu) の判定 */
 function isKyomu(user) {
   if (!user) return false;
@@ -90,13 +119,35 @@ function normalizeFacilityName(raw) {
   return name;
 }
 
-/** カテゴリキーを検証して正規化 (未定義キーは 400) */
+/** カテゴリキーの形式を検証して正規化 (英大文字始まりの英数字・アンダースコア。形が壊れていれば 400) */
 function normalizeFacilityCategory(raw) {
   const key = String(raw || '').trim().toUpperCase();
-  if (!CATEGORY_KEYS.includes(key)) {
-    throw new ApiError(400, `カテゴリ「${raw}」は定義されていません。 (${CATEGORY_KEYS.join(' / ')})`);
+  if (!/^[A-Z][A-Z0-9_]*$/.test(key)) {
+    throw new ApiError(400, `カテゴリ「${raw}」はキーの形が不正です。(英大文字始まりの英数字・アンダースコア)`);
   }
   return key;
+}
+
+/** カテゴリキーがカテゴリマスタ (facility_categories) へ登録されているか (未登録は 400) */
+async function ensureCategoryRegistered(key) {
+  if (await facilityModel.isFacilityCategoryRegistered(key)) return;
+  const rows = await facilityModel.listFacilityCategories();
+  throw new ApiError(
+    400,
+    `カテゴリ「${key}」はカテゴリマスタにありません。 (${rows.map((r) => `${r.code}:${r.name}`).join(' / ')})`
+  );
+}
+
+/** カテゴリ表示名の正規化 (空・長文は 400) */
+function normalizeCategoryName(raw) {
+  const name = String(raw || '').trim().replace(/\s+/g, ' ');
+  if (!name) {
+    throw new ApiError(400, 'カテゴリ名を入力してください。');
+  }
+  if (name.length > FACILITY_CATEGORY_NAME_MAX) {
+    throw new ApiError(400, `カテゴリ名は${FACILITY_CATEGORY_NAME_MAX}文字以内で入力してください。`);
+  }
+  return name;
 }
 
 /** 名称の重複チェック (case-insensitive。excludeId 以外の同名が存在すれば 409) */
@@ -176,6 +227,97 @@ export const facilityService = {
   },
 
   /**
+   * カテゴリマスタ一覧 (カテゴリタブの並び・各カテゴリの施設数)
+   * タブは全ユーザーが表示する。追加・削除は ADMIN のみ
+   */
+  async listFacilityCategories() {
+    await ensureDefaultCategories();
+    const rows = await facilityModel.listFacilityCategories();
+    return { categories: rows, count: rows.length };
+  },
+
+  /**
+   * カテゴリの追加 (システム管理者 ADMIN のみ)
+   * code は表示名から導く。日本語名など ASCII に落ちなければ CAT_n へ採番する
+   * @param {Object} payload - { name, code?, icon?, sort_order? }
+   * @param {Object} user - { id, name, role }
+   */
+  async createFacilityCategory(payload, user) {
+    ensureSystemAdmin(user);
+    const name = normalizeCategoryName(payload.name);
+    // code はキー形 (英大文字始まりの英数字・アンダースコア) のときだけ採用。
+    // 前端は code = 表示名を送るため、日本語名などは CAT_n (または slug) へ自動導出する (400 不問)
+    const rawCode = String(payload.code || '').trim().toUpperCase();
+    const code = /^[A-Z][A-Z0-9_]*$/.test(rawCode)
+      ? rawCode
+      : await facilityModel.nextCategoryCode(name);
+
+    if (await facilityModel.isFacilityCategoryRegistered(code)) {
+      throw new ApiError(409, `カテゴリキー「${code}」は既にカテゴリマスタにあります。`);
+    }
+
+    const existing = await facilityModel.listFacilityCategories();
+    if (existing.some((r) => r.name === name)) {
+      throw new ApiError(409, `カテゴリ「${name}」は既にカテゴリマスタにあります。`);
+    }
+
+    const maxOrder = existing.reduce((max, r) => Math.max(max, r.sort_order), 0);
+    const created = await facilityModel.createFacilityCategory({
+      name,
+      code,
+      icon: payload.icon || 'square',
+      sort_order: Number.isInteger(payload.sort_order) ? payload.sort_order : maxOrder + 1,
+    });
+
+    await auditModel.logAction({
+      userId: user.id,
+      action: 'CREATE_FACILITY_CATEGORY',
+      targetEntity: 'FACILITY_CATEGORY',
+      targetId: created.code,
+      changesJson: JSON.stringify({ name: created.name, code: created.code }),
+    });
+
+    return created;
+  },
+
+  /**
+   * カテゴリの削除 (システム管理者 ADMIN のみ)
+   * そのカテゴリに施設が残る削除は 409 で拒否 (先に施設を他カテゴリへ移す)
+   * @param {string} code - カテゴリキー
+   * @param {Object} user
+   */
+  async deleteFacilityCategory(code, user) {
+    ensureSystemAdmin(user);
+    const key = normalizeFacilityCategory(code);
+
+    const rows = await facilityModel.listFacilityCategories();
+    const target = rows.find((r) => r.code === key);
+    if (!target) {
+      throw new ApiError(404, `カテゴリ「${code}」はカテゴリマスタにありません。`);
+    }
+
+    const remaining = await facilityModel.countFacilitiesInCategory(key);
+    if (remaining > 0) {
+      throw new ApiError(
+        409,
+        `カテゴリ「${target.name}」に施設が ${remaining} 件残っているため削除できません。先に施設を他カテゴリへ変更してください。`
+      );
+    }
+
+    const removed = await facilityModel.deleteFacilityCategory(key);
+
+    await auditModel.logAction({
+      userId: user.id,
+      action: 'DELETE_FACILITY_CATEGORY',
+      targetEntity: 'FACILITY_CATEGORY',
+      targetId: key,
+      changesJson: JSON.stringify({ name: target.name, code: key }),
+    });
+
+    return removed;
+  },
+
+  /**
    * 施設・備品の表示順を変更 (教務部のみ)
    * タイムライン行・予約フォーム select の並びはこの順へ従う
    * @param {Object} payload - { ids: string[] } (全施設 ID を新順で並べた配列)
@@ -229,6 +371,7 @@ export const facilityService = {
     ensureKyomu(user);
     const name = normalizeFacilityName(payload.name);
     const category = normalizeFacilityCategory(payload.category || 'ROOM');
+    await ensureCategoryRegistered(category);
 
     const existing = await facilityModel.listFacilities();
     ensureNameAvailable(existing, name);

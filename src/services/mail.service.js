@@ -14,6 +14,7 @@ import {
   imapOpenInbox, imapFetchNewEnvelopes, imapFetchUnseenEnvelopePage, imapFetchLatestEnvelopePage, imapFetchBodyText, imapFetchAttachmentBytes,
   imapMoveMessage, imapDeleteMessage, imapUnflagDeleted,
   imapSearchAllUids, imapFetchEnvelopePage,
+  imapListFolders, imapCreateFolder,
   normalizeTlsMode, DEFAULT_TIMEOUT_MS,
 } from './mail.transport.js';
 import { onlineUserIds } from '../utils/presence.js';
@@ -56,7 +57,7 @@ function normalizeEmail(raw) {
   return email;
 }
 
-/** メールパスワード検証 (平文のまま保存せず、长度のみ検証) */
+/** メールパスワード検証 (平文のまま保存せず、長さのみ検証) */
 function normalizePassword(raw) {
   const pw = String(raw ?? '');
   if (!pw.trim()) throw new ApiError(400, 'メールパスワードを入力してください。');
@@ -139,6 +140,9 @@ function toView(row, suggestedEmail = '') {
     draft_folder: row?.draft_folder ?? d.draft_folder,
     trash_folder: row?.trash_folder ?? d.trash_folder,
     display_name: row?.display_name ?? d.display_name,
+    // パスワードは平文も復号値も返さない。「設定済みか」の真偽だけを出す
+    // (UI はこれを見て「変更する場合のみ入力」に切り替える)
+    has_password: row ? mailModel.hasStoredPassword(row.password_enc) : false,
     last_checked_at: row?.last_checked_at ?? null,
     updated_at: row ? row.updated_at : null,
   };
@@ -198,6 +202,8 @@ const probes = {
   deleteMsg: imapDeleteMessage,
   unflagDeleted: imapUnflagDeleted,
   setKeywords: imapSetKeywords,
+  listFolders: imapListFolders,
+  create: imapCreateFolder,
 };
 
 /**
@@ -224,6 +230,8 @@ export function setProbeOverrides(overrides = {}) {
   probes.deleteMsg = overrides.deleteMsg ?? imapDeleteMessage;
   probes.unflagDeleted = overrides.unflagDeleted ?? imapUnflagDeleted;
   probes.setKeywords = overrides.setKeywords ?? imapSetKeywords;
+  probes.listFolders = overrides.listFolders ?? imapListFolders;
+  probes.create = overrides.create ?? imapCreateFolder;
 }
 
 /** 接続設定から IMAP / SMTP をテストし status を決める (暗号化モードは設定値を使う) */
@@ -283,6 +291,110 @@ function folderImapName(p, folder) {
   return p.imapFolder;
 }
 
+/**
+ * 下書き・ごみ箱・送信済みの IMAP 実名候補 (サーバーごとの既定名。special-use フラグが無いサーバーの名前照合用)。
+ * Gmail の [Gmail]/Drafts、Dovecot Maildir++ の .Drafts、Dovecot 標準の Deleted Messages を網羅する。
+ */
+const FOLDER_NAME_CANDIDATES = {
+  drafts: ['drafts', 'gmail/drafts', 'draft', '下書き', '下書きフォルダ'],
+  trash: ['trash', 'gmail/trash', 'deleted messages', 'deleted', 'ゴミ箱', 'ごみ箱', 'ごみ箱フォルダ'],
+  sent: ['sent', 'gmail/sent mail', 'sent messages', 'sent items', 'outbox', '送信済み', '送信済みフォルダ'],
+};
+
+/** フォルダ名照合の正規化 (括弧・先頭の .・末尾の / を落とし小文字化。Dovecot の .Drafts と [Gmail]/Drafts を同一視) */
+function folderKey(name) {
+  return String(name ?? '').trim().toLowerCase().replace(/^\.+/, '').replace(/[\[\]]/g, '').replace(/\/+$/, '');
+}
+
+/** アカウントごとの IMAP フォルダ一覧キャッシュ (account_id -> { expires, folders, map, ok, last_error }) */
+const folderCache = new Map();
+
+/** フォルダ一覧キャッシュ失効 (アカウント保存でフォルダ名設定が変わる・アカウント削除・CREATE 直後) */
+function invalidateFolderCache(accountId) {
+  folderCache.delete(String(accountId));
+}
+
+/**
+ * IMAP LIST (LIST "" "*") から下書き・ごみ箱・送信済みの実名を決める (成功 15分、失敗 30秒キャッシュ)。
+ * 優先順: 上級設定欄の実名 (LIST に在る) → special-use フラグ (\Drafts / \Trash / \Sent, RFC 6154) → 名前候補。
+ * LIST が取れないアカウントは上級設定欄の名前へ退避する (既存動作を保つ)。
+ */
+async function resolveFolderMap(p, account, { force = false } = {}) {
+  const key = String(account.id);
+  const cached = folderCache.get(key);
+  if (!force && cached && cached.expires > Date.now()) return cached;
+
+  let folders = [];
+  let ok = true;
+  let lastError = null;
+  try {
+    folders = await probes.listFolders({
+      host: p.imapHost, port: p.imapPort, tlsMode: p.imapTls,
+      user: p.email, password: p.password, timeoutMs: p.timeoutMs,
+    });
+  } catch (err) {
+    ok = false;
+    lastError = err.message;
+    console.warn(`[Mail:folders] account=${account.id} のフォルダ一覧が取れず上級設定欄の名前へ退避: ${err.message}`);
+  }
+
+  // 直前の成功一覧がある場合は LIST 失敗でキャッシュを上書きしない (実名解決を安定させ、失敗時に設定名へ落さない)
+  if (!ok && cached && cached.ok) return cached;
+
+  const byName = new Map(folders.map((f) => [folderKey(f.name), f]));
+  const bySpecial = new Map();
+  for (const f of folders) {
+    if (f.special && !bySpecial.has(f.special)) bySpecial.set(f.special, f);
+  }
+
+  const map = {};
+  for (const kind of ['drafts', 'trash', 'sent']) {
+    const configured = kind === 'drafts' ? p.draftFolder : kind === 'trash' ? p.trashFolder : p.sentFolder;
+    const hitConfigured = byName.get(folderKey(configured));
+    if (hitConfigured) {
+      map[kind] = { name: hitConfigured.name, auto: false };
+      continue;
+    }
+    const hitSpecial = bySpecial.get(kind);
+    if (hitSpecial) {
+      map[kind] = { name: hitSpecial.name, auto: true };
+      continue;
+    }
+    const hitCandidate = FOLDER_NAME_CANDIDATES[kind].map((c) => byName.get(c)).find((f) => f);
+    map[kind] = hitCandidate ? { name: hitCandidate.name, auto: true } : { name: configured, auto: false, missing: true };
+  }
+
+  const ttl = ok ? (config.mail?.folderTtlMs ?? 900000) : (config.mail?.folderFailTtlMs ?? 30000);
+  const entry = { expires: Date.now() + ttl, folders, map, ok, last_error: lastError };
+  folderCache.set(key, entry);
+  return entry;
+}
+
+/** DB のフォルダ名 ('inbox'/'sent'/'drafts'/'trash') をそのサーバーの実 IMAP フォルダ名へ変える (受信箱は設定名のまま) */
+async function imapFolderFor(p, account, folder) {
+  if (folder === 'inbox') return p.imapFolder;
+  const entry = await resolveFolderMap(p, account);
+  return entry.map[folder]?.name ?? folderImapName(p, folder);
+}
+
+/** 実名を取り、サーバーに存在しないフォルダは CREATE で作る (Dovecot Maildir++ のサブフォルダは後から作れる。作れなければ実名だけ返す) */
+async function ensureImapFolder(p, account, folder) {
+  const name = await imapFolderFor(p, account, folder);
+  const entry = folderCache.get(String(account.id));
+  if (!entry?.ok) return name; // 一覧が取れないサーバーへ CREATE を投じない (接続不能)
+  if (entry.folders.some((f) => folderKey(f.name) === folderKey(name))) return name;
+  try {
+    await probes.create({
+      host: p.imapHost, port: p.imapPort, tlsMode: p.imapTls,
+      user: p.email, password: p.password, folder: name, timeoutMs: p.timeoutMs,
+    });
+    invalidateFolderCache(account.id); // 作成直後の一覧を作り直す
+  } catch (err) {
+    console.warn(`[Mail:folders] account=${account.id} のフォルダ「${name}」を作成できませんでした: ${err.message}`);
+  }
+  return name;
+}
+
 /** 受信サーバーの必須チェック (未設定では受信箱を取得できない) */
 function requireImap(p) {
   if (!p.imapHost || !p.imapPort) {
@@ -340,7 +452,6 @@ export const mailService = {
   async saveAccount(payload, user) {
     const body = payload || {};
     const email = normalizeEmail(body.email_address ?? body.email);
-    const password = normalizePassword(body.password);
     const d = mailDefaults();
     const imapHost = normalizeHost(body.imap_host ?? body.imapHost, '受信サーバー (IMAP)') ?? d.imap_host;
     const imapPort = normalizePort(body.imap_port ?? body.imapPort, '受信サーバー (IMAP)') ?? d.imap_port;
@@ -356,16 +467,34 @@ export const mailService = {
 
     // id 指定は自分のアカウントを更新、未指定は同一アドレスがあれば更新 / 無ければ新規作成
     const requestedId = body.id ? String(body.id) : null;
-    const targetRow = requestedId ? await mailModel.getAccountById(requestedId, user.id) : null;
+    const targetRow = requestedId
+      ? await mailModel.getAccountById(requestedId, user.id)
+      : (email ? await mailModel.getAccountByEmail(user.id, email) : null);
     if (requestedId && !targetRow) {
       throw new ApiError(404, '更新対象のメール接続設定が見つかりません。');
+    }
+
+    // パスワードは「入力があれば更新・空なら保存済み继续使用」。
+    // 平文をクライアントへ返さない設計のため、設定済みアカウントでは再入力しなくてもよい。
+    // (旧実装は空なら 400 を出し、password_enc を空暗号文で上書きしていた = 毎回再入力強要)
+    const rawPassword = String(body.password ?? '');
+    let passwordEnc;
+    let passwordChanged;
+    if (rawPassword.trim()) {
+      passwordEnc = mailModel.encryptPassword(normalizePassword(rawPassword));
+      passwordChanged = true;
+    } else if (targetRow?.password_enc && mailModel.hasStoredPassword(targetRow.password_enc)) {
+      passwordEnc = targetRow.password_enc; // 変更しない = 保存済み暗号文をそのまま据え置く
+      passwordChanged = false;
+    } else {
+      throw new ApiError(400, 'メールパスワードを入力してください。');
     }
 
     const saved = await mailModel.upsertAccount({
       id: targetRow?.id ?? null,
       user_id: user.id,
       email_address: email,
-      password_enc: mailModel.encryptPassword(password),
+      password_enc: passwordEnc,
       imap_host: imapHost,
       imap_port: imapPort,
       imap_tls: imapTls,
@@ -382,12 +511,17 @@ export const mailService = {
 
     if (!saved) throw new ApiError(500, 'メール接続設定の保存に失敗しました。');
 
+    // フォルダ名設定が変わるので IMAP フォルダ一覧キャッシュを作り直す
+    invalidateFolderCache(saved.id);
+
     await auditModel.logAction({
       userId: user.id,
       action: 'MAIL_ACCOUNT_SAVE',
       targetEntity: 'MAIL_ACCOUNT',
       targetId: saved.id,
       changesJson: JSON.stringify({
+        // パスワード自体は監査ログへ出さない (変更した真偽だけ記録する)
+        password_changed: passwordChanged,
         email_address: saved.email_address,
         imap_host: saved.imap_host,
         imap_port: saved.imap_port,
@@ -423,6 +557,7 @@ export const mailService = {
 
     const targetIds = rows.map((r) => r.id);
     await Promise.all(targetIds.map((id) => mailModel.deleteAccount(user.id, id)));
+    for (const id of targetIds) invalidateFolderCache(id);
 
     for (const row of rows) {
       await auditModel.logAction({
@@ -462,7 +597,9 @@ export const mailService = {
     if (!cursor) await mailModel.touchLastChecked(account.id);
 
     const oldest = rows.length ? { received_at: rows[rows.length - 1].received_at, id: rows[rows.length - 1].id } : null;
-    return { folder: normalized, account_id: account.id, messages, total, unread, has_more: hasMore, oldest };
+    // imap_more: 受信箱の IMAP 過去分が残る (未接続は null = 未判定。到達不能を「尽きた」と判定しない)
+    const imap_more = imapMoreState(account.id, normalized, total);
+    return { folder: normalized, account_id: account.id, messages, total, unread, has_more: hasMore, oldest, imap_more };
   },
 
   /**
@@ -527,6 +664,7 @@ export const mailService = {
       unread,
       has_more: hasMore,
       oldest,
+      imap_more: imapMoreState(account.id, 'inbox', total),
       fetched: fetched.length,
       added,
     };
@@ -553,7 +691,9 @@ export const mailService = {
     // IMAP から取り込む履歴の上限 (学校メールサーバーへの負荷と初回同期時間対策)。上限に達したら打ち切り
     const total = await mailModel.countMessages(account.id, 'inbox');
     const room = IMAP_HISTORY_CAP - total;
-    if (room <= 0) return { account_id: account.id, added: 0, fetched: 0, stored: total, page_size: pageSize, more: false, capped: true };
+    // IDLE の exists と DB 総件数で「DB の後ろに IMAP の残存があるか」を答える (未判定は null = 尽きたとは断定しない)
+    const imapMore = imapMoreState(account.id, 'inbox', total);
+    if (room <= 0) return { account_id: account.id, added: 0, fetched: 0, stored: total, page_size: pageSize, more: false, capped: true, imap_more: imapMore };
 
     const session = watchSessionFor(account.id);
     let uids = [];
@@ -578,7 +718,8 @@ export const mailService = {
     const older = oldestStored !== null ? uids.filter((u) => u < oldestStored) : uids.slice();
     const targets = older.slice(-Math.min(pageSize, room));
     if (!targets.length) {
-      return { account_id: account.id, added: 0, fetched: 0, stored: total, page_size: pageSize, more: false, capped: total >= IMAP_HISTORY_CAP };
+      return { account_id: account.id, added: 0, fetched: 0, stored: total, page_size: pageSize, more: false,
+        capped: total >= IMAP_HISTORY_CAP, imap_more: imapMore };
     }
 
     let envelopes = [];
@@ -624,6 +765,7 @@ export const mailService = {
       page_size: pageSize,
       more: older.length > targets.length,
       capped: stored + (older.length - targets.length) >= IMAP_HISTORY_CAP,
+      imap_more: imapMoreState(account.id, 'inbox', stored),
     };
   },
 
@@ -735,7 +877,7 @@ export const mailService = {
           tlsMode: p.imapTls,
           user: p.email,
           password: p.password,
-          folder: p.sentFolder,
+          folder: await ensureImapFolder(p, account, 'sent'),
           raw,
           timeoutMs: p.timeoutMs,
         });
@@ -757,7 +899,7 @@ export const mailService = {
             tlsMode: p.imapTls,
             user: p.email,
             password: p.password,
-            folder: folderImapName(p, source.folder),
+            folder: await imapFolderFor(p, account, source.folder),
             uid: source.uid,
             keywords: [keyword],
             timeoutMs: p.timeoutMs,
@@ -844,7 +986,11 @@ export const mailService = {
   async testConnection(payload, user) {
     const body = payload || {};
     const d = mailDefaults();
-    const wantsProbe = typeof body.password === 'string' && body.password.trim() !== '';
+    // account_id が指定され、パスワードが空なら「保存済み設定のテスト」として扱う
+    // (UI は編集対象アカウントを空欄パスワードのまま送る。保存済み暗号文で接続する)
+    const probeAccountId = body.account_id ?? body.accountId ?? null;
+    // パスワード入力があればフォーム値で接続、無ければ保存済み設定 (accountId or 主アカウント) で接続する
+    const wantsProbe = (typeof body.password === 'string' && body.password.trim() !== '') || !!probeAccountId;
 
     let email = null;
     let password = null;
@@ -858,17 +1004,41 @@ export const mailService = {
 
     if (wantsProbe) {
       // フォーム入力値でのプレテスト (フォーム値だけで DB へ書き込まない。account_id があればそのアカウントの status へ成否を記録する)
-      email = normalizeEmail(body.email_address ?? body.email);
-      password = normalizePassword(body.password);
+      // email は未入力 (空欄) 可 → 保存済みアカウントの値へフォールバックする (空欄なら保存済みのまま)
+      const rawEmail = String(body.email_address ?? body.email ?? '').trim();
+      if (rawEmail) email = normalizeEmail(rawEmail);
+      // パスワードは空欄 = 変更しない を許可する (保存済み暗号文へフォールバックするため 400 を出さない)
+      const rawPassword = String(body.password ?? '');
+      if (rawPassword.trim()) password = normalizePassword(rawPassword);
       imapHost = normalizeHost(body.imap_host ?? body.imapHost, '受信サーバー') ?? d.imap_host;
       imapPort = normalizePort(body.imap_port ?? body.imapPort, '受信ポート') ?? d.imap_port;
       imapTls = normalizeTlsField(body.imap_tls ?? body.imapTls, '受信サーバー', d.imap_tls);
       smtpHost = normalizeHost(body.smtp_host ?? body.smtpHost, '送信サーバー') ?? d.smtp_host;
       smtpPort = normalizePort(body.smtp_port ?? body.smtpPort, '送信ポート') ?? d.smtp_port;
       smtpTls = normalizeTlsField(body.smtp_tls ?? body.smtpTls, '送信サーバー', d.smtp_tls);
-      // メール設定メニューで編集中のアカウント（account_id 付き）は成否をそのアカウントへ反映する。他人のアカウントは照合されない（null）
-      const probeAccountId = body.account_id ?? body.accountId ?? null;
+      // メール設定モーダルで編集中のアカウント（account_id 付き）は成否をそのアカウントへ反映する。他人のアカウントは照合されない（null）
       if (probeAccountId) row = await mailModel.getAccountById(probeAccountId, user.id);
+      // フォーム値にパスワードが入っていない (= 変更しない) 場合、保存済みアカウントの値で接続する
+      // (UI の「空欄なら保存済みのまま」。フォーム値があればその値を優先し、無ければ保存値)
+      if (!password) {
+        const stored = row || await resolveAccount(user, probeAccountId);
+        if (stored) {
+          const p = transportParams(stored);
+          password = p.password;
+          row = row || stored; // status 更新先を保存済みアカウントへ揃える
+          email = email || p.email; // フォーム値の email (既に正規化済み) があれば使い、無ければ保存値
+          imapHost = normalizeHost(imapHost ?? p.imapHost, '受信サーバー') ?? d.imap_host;
+          imapPort = normalizePort(imapPort ?? p.imapPort, '受信ポート') ?? d.imap_port;
+          imapTls = normalizeTlsField(imapTls ?? p.imapTls, '受信サーバー', d.imap_tls);
+          smtpHost = normalizeHost(smtpHost ?? p.smtpHost, '送信サーバー') ?? d.smtp_host;
+          smtpPort = normalizePort(smtpPort ?? p.smtpPort, '送信ポート') ?? d.smtp_port;
+          smtpTls = normalizeTlsField(smtpTls ?? p.smtpTls, '送信サーバー', d.smtp_tls);
+        }
+      }
+      // email が未入力のまま (フォーム空欄) で保存済みアカウントも無い場合は400を返す
+      if (!email) throw new ApiError(400, 'メールアドレスを入力してください。');
+      // password が未解決のまま (保存済みアカウントが無い) 場合は400を返す
+      if (!password) throw new ApiError(400, 'メールパスワードを入力してください。');
     } else {
       row = await resolveAccount(user, body.account_id ?? body.accountId ?? null);
       if (!row) {
@@ -997,7 +1167,7 @@ export const mailService = {
     if (!account) throw new ApiError(409, 'メール接続設定が見つかりません。');
     const p = transportParams(account);
     requireImap(p);
-    const imapFolder = folderImapName(p, row.folder);
+    const imapFolder = await imapFolderFor(p, account, row.folder);
     let fetched = null;
     // 受信箱は常時接続セッションを優先する (他フォルダは単発接続)
     if (row.folder === 'inbox') {
@@ -1033,6 +1203,127 @@ export const mailService = {
     return this.getMessageBody(user, messageId);
   },
 
+  /**
+   * IMAP フォルダ一覧 (LIST "" "*") と下書き・ごみ箱・送信済みの実名解決 (メール設定の「フォルダ一覧を取得」)。
+   * password があればフォーム値で接続する (未保存のフォームでもフォルダを発見できる)。無ければ保存済みアカウントを使う。
+   * 発見した一覧はキャッシュへ反映し、同期・移動・APPEND の実名解決でも使う。
+   */
+  async listImapFolders(payload, user) {
+    const body = payload || {};
+    const d = mailDefaults();
+    let email = null;
+    let password = null;
+    let imapHost = null;
+    let imapPort = null;
+    let imapTls = null;
+    let accountId = body.account_id ?? body.accountId ?? null;
+
+    // パスワード入力があればフォーム値で接続、無ければ保存済み設定 (accountId or 主アカウント) で接続する
+    const wantsProbe = (typeof body.password === 'string' && body.password.trim() !== '') || !!accountId;
+
+    if (wantsProbe) {
+      // 設定フォームの入力値で接続する (DB へ書き込まない)。空欄項目は保存済みアカウントの値で埋める
+      const rawEmail0 = String(body.email_address ?? body.email ?? '').trim();
+      if (rawEmail0) email = normalizeEmail(rawEmail0);
+      const rawPassword0 = String(body.password ?? '');
+      if (rawPassword0.trim()) password = normalizePassword(rawPassword0);
+      imapHost = normalizeHost(body.imap_host ?? body.imapHost, '受信サーバー') ?? d.imap_host;
+      imapPort = normalizePort(body.imap_port ?? body.imapPort, '受信ポート') ?? d.imap_port;
+      imapTls = normalizeTlsField(body.imap_tls ?? body.imapTls, '受信サーバー', d.imap_tls);
+      // フォーム値にパスワードが無い (= 変更しない) 場合だけ保存済み暗号文へフォールバックする
+      // (UI の「空欄なら保存済みのまま」。account_id が無ければ主アカウントの保存値を使う)
+      if (!password) {
+        const stored = accountId
+          ? await mailModel.getAccountById(accountId, user.id)
+          : await resolveAccount(user, null);
+        if (stored) {
+          const p = transportParams(stored);
+          password = p.password;
+          email = email || p.email;
+          imapHost = normalizeHost(imapHost ?? p.imapHost, '受信サーバー') ?? d.imap_host;
+          imapPort = normalizePort(imapPort ?? p.imapPort, '受信ポート') ?? d.imap_port;
+          imapTls = normalizeTlsField(imapTls ?? p.imapTls, '受信サーバー', d.imap_tls);
+          accountId = stored.id;
+        }
+      }
+      if (!email) throw new ApiError(400, 'メールアドレスを入力してください。');
+      if (!password) throw new ApiError(409, '登録済みパスワードを復号できません。再度入力して保存してください。');
+    } else {
+      const row = await resolveAccount(user, accountId);
+      if (!row) throw new ApiError(409, 'フォルダ一覧の前にメールアドレスとパスワードを登録してください。');
+      const p = transportParams(row);
+      email = p.email;
+      password = p.password;
+      imapHost = p.imapHost;
+      imapPort = p.imapPort;
+      imapTls = p.imapTls;
+      accountId = row.id;
+    }
+    requireImap({ imapHost, imapPort });
+
+    let folders = [];
+    try {
+      folders = await probes.listFolders({
+        host: imapHost, port: imapPort, tlsMode: imapTls,
+        user: email, password, timeoutMs: config.mail?.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      });
+    } catch (err) {
+      throw new ApiError(502, `IMAP フォルダ一覧が取れません: ${err.message}`);
+    }
+
+    // 発見した一覧から下書き・ごみ箱・送信済みの実名を決める (上級設定欄の名前 → special-use → 名前候補)
+    const byName = new Map(folders.map((f) => [folderKey(f.name), f]));
+    const bySpecial = new Map();
+    for (const f of folders) {
+      if (f.special && !bySpecial.has(f.special)) bySpecial.set(f.special, f);
+    }
+    const configured = {
+      inbox: normalizeFolder(body.imap_folder ?? body.imapFolder, '受信箱フォルダ', d.imap_folder),
+      drafts: normalizeFolder(body.draft_folder ?? body.draftFolder, '下書きフォルダ', d.draft_folder),
+      trash: normalizeFolder(body.trash_folder ?? body.trashFolder, 'ごみ箱フォルダ', d.trash_folder),
+      sent: normalizeFolder(body.sent_folder ?? body.sentFolder, '送信済みフォルダ', d.sent_folder),
+    };
+    const resolved = {};
+    for (const kind of ['drafts', 'trash', 'sent']) {
+      const hitConfigured = byName.get(folderKey(configured[kind]));
+      const hitSpecial = bySpecial.get(kind);
+      const hitCandidate = FOLDER_NAME_CANDIDATES[kind].map((c) => byName.get(c)).find((f) => f);
+      const picked = hitConfigured ?? hitSpecial ?? hitCandidate ?? null;
+      resolved[kind] = picked
+        ? { name: picked.name, auto: picked !== hitConfigured, source: picked === hitConfigured ? 'configured' : picked === hitSpecial ? 'special' : 'candidate', is_new: false }
+        : { name: configured[kind], auto: false, source: 'missing', is_new: true };
+    }
+    // 受信箱フォルダ名も上級設定欄の値を LIST と照合する (UI の「この名前を使う」で受信箱欄へ埋める)
+    const hitInbox = byName.get(folderKey(configured.inbox));
+    resolved.inbox = hitInbox
+      ? { name: hitInbox.name, auto: false, source: 'configured', is_new: false }
+      : { name: configured.inbox, auto: false, source: 'missing', is_new: true };
+
+    if (accountId) {
+      folderCache.set(String(accountId), {
+        expires: Date.now() + (config.mail?.folderTtlMs ?? 900000),
+        folders,
+        map: Object.fromEntries(Object.entries(resolved).map(([k, v]) => [k, { name: v.name, auto: v.auto }])),
+        ok: true,
+        last_error: null,
+      });
+    }
+
+    const missingLabels = ['drafts', 'trash', 'sent'].filter((k) => resolved[k].source === 'missing')
+      .map((k) => (k === 'drafts' ? '下書き' : k === 'trash' ? 'ごみ箱' : '送信済み'));
+    const message = `IMAP フォルダを ${folders.length} 件発見しました（下書き・ごみ箱・送信済みは自動解決）。`
+      + (missingLabels.length > 0 ? ` ${missingLabels.join('・')} はこのサーバーに未作成です。使用時に設定名で自動作成します。` : '');
+
+    return {
+      account_id: accountId,
+      imap_host: imapHost,
+      imap_port: imapPort,
+      folders: folders.map((f) => ({ name: f.name, flags: f.flags, special: f.special })),
+      resolved,
+      message,
+    };
+  },
+
   /** 4フォルダの件数 (受信箱の未読件数も含める) */
   async mailboxCounts(user, accountId = null) {
     const account = await resolveAccount(user, accountId);
@@ -1056,7 +1347,8 @@ export const mailService = {
     if (!account) throw new ApiError(409, 'メール接続設定が見つかりません。');
     const p = transportParams(account);
     requireImap(p);
-    const imapFolder = folderImapName(p, normalized);
+    // 上級設定欄の実名 → special-use フラグ → 名前候補でそのサーバーの実名を決め、未作成なら CREATE する
+    const imapFolder = await ensureImapFolder(p, account, normalized);
     const stored = new Set(await mailModel.listStoredUids(account.id, normalized));
     let uids = [];
     try {
@@ -1065,7 +1357,12 @@ export const mailService = {
         user: p.email, password: p.password, folder: imapFolder, timeoutMs: p.timeoutMs,
       });
     } catch (err) {
-      throw new ApiError(502, `IMAP フォルダ「${imapFolder}」を閲覧できません: ${err.message}`);
+      // フォルダ名違いでの失敗が多いので、LIST で見つかった実名を案内する
+      const known = folderCache.get(String(account.id))?.folders?.map((f) => f.name) ?? [];
+      const hint = known.length
+        ? `このサーバーで見つかるフォルダ: ${known.slice(0, 12).join(', ')}（上級設定のフォルダ欄に実名を入力してください）`
+        : '上級設定のフォルダ欄でこのサーバーの実名を指定してください';
+      throw new ApiError(502, `IMAP フォルダ「${imapFolder}」を閲覧できません: ${err.message} ${hint}`);
     }
     // DB に無い UID は新しい順に1ページ分だけ取り込む (既存取り込み分は再取得しない)
     const missing = uids.filter((u) => !stored.has(u)).sort((a, b) => b - a).slice(0, IMAP_PAGE_SIZE);
@@ -1113,7 +1410,7 @@ export const mailService = {
     const account = await resolveAccount(user, payload.account_id ?? payload.accountId);
     if (!account) throw new ApiError(409, 'メール接続設定が見つかりません。');
     const p = transportParams(account);
-    const imapFolder = folderImapName(p, normalized);
+    const imapFolder = await imapFolderFor(p, account, normalized);
     const uids = await mailModel.clearFolderRows(account.id, normalized);
 
     // IMAP側の消去は best-effort (DBキャッシュ消去が正)。送信済みフォルダは消さない
@@ -1192,7 +1489,7 @@ export const mailService = {
         });
         await probes.append({
           host: p.imapHost, port: p.imapPort, tlsMode: p.imapTls,
-          user: p.email, password: p.password, folder: p.draftFolder,
+          user: p.email, password: p.password, folder: await ensureImapFolder(p, account, 'drafts'),
           raw, timeoutMs: p.timeoutMs,
         });
       } catch (err) {
@@ -1243,7 +1540,7 @@ export const mailService = {
       try {
         await probes.append({
           host: p.imapHost, port: p.imapPort, tlsMode: p.imapTls,
-          user: p.email, password: p.password, folder: p.sentFolder,
+          user: p.email, password: p.password, folder: await ensureImapFolder(p, account, 'sent'),
           raw, timeoutMs: p.timeoutMs,
         });
       } catch (err) {
@@ -1276,7 +1573,7 @@ export const mailService = {
         await probes.move({
           host: p.imapHost, port: p.imapPort, tlsMode: p.imapTls,
           user: p.email, password: p.password,
-          fromFolder: folderImapName(p, row.folder), toFolder: p.trashFolder,
+          fromFolder: await imapFolderFor(p, account, row.folder), toFolder: await ensureImapFolder(p, account, 'trash'),
           uid: row.uid, timeoutMs: p.timeoutMs,
         });
       } catch (err) {
@@ -1312,7 +1609,7 @@ export const mailService = {
         await probes.move({
           host: p.imapHost, port: p.imapPort, tlsMode: p.imapTls,
           user: p.email, password: p.password,
-          fromFolder: p.trashFolder, toFolder: p.imapFolder,
+          fromFolder: await imapFolderFor(p, account, 'trash'), toFolder: p.imapFolder,
           uid: row.uid, timeoutMs: p.timeoutMs,
         });
       } catch (err) {
@@ -1347,7 +1644,7 @@ export const mailService = {
         await probes.deleteMsg({
           host: p.imapHost, port: p.imapPort, tlsMode: p.imapTls,
           user: p.email, password: p.password,
-          folder: folderImapName(p, row.folder),
+          folder: await imapFolderFor(p, account, row.folder),
           uid: row.uid, timeoutMs: p.timeoutMs,
         });
       } catch (err) {
@@ -1458,6 +1755,22 @@ const pollState = {
 function watchSessionFor(accountId) {
   const watch = pollState.watch.get(String(accountId));
   return watch && watch.connected && watch.session ? watch.session : null;
+}
+
+/**
+ * 受信箱の IMAP 過去分が残るか (GET /api/mail/messages の imap_more)
+ * 常時 IDLE セッションの exists (IMAP 受信箱の総数) が正。DB 保存数 (stored) が exists に届かなければ過去分は残る。
+ * 未接続は null (未判定 = IMAP 側に過去分が残っている可能性がある。到達不能を「尽きた」と判定しない)。
+ * 受信箱以外のフォルダは null。DB が IMAP履歴上限 (IMAP_HISTORY_CAP) に到達済みは false (これ以上取り込まない)。
+ */
+function imapMoreState(accountId, folder, stored) {
+  if (folder !== 'inbox') return null;
+  if (stored >= IMAP_HISTORY_CAP) return false; // 取り込み上限に到達 = これ以上 IMAP から取り込まない
+  const watch = pollState.watch.get(String(accountId));
+  if (watch && watch.connected && Number.isInteger(watch.exists) && watch.exists > 0) {
+    return stored < Math.min(watch.exists, IMAP_HISTORY_CAP);
+  }
+  return null; // 常時接続情報が無い = 未判定
 }
 
 /** IDLE セッションの再接続間隔 (25〜29分の乱数で Dovecot imap_idle_max 30分未満に収め、再接続負荷を分散) */

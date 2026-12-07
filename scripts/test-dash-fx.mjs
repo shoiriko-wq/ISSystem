@@ -21,7 +21,9 @@
  *  10. 年休等・出張モーダルは 赤・黄色の人数枠を持たず（件数ラベルだけ）、フィルタ行→登録一覧→記入フォームの順で
  *      最上部に並ぶ。記入欄は 対象日・期間（全日08:30〜17:00/半日（午前）08:30〜13:00/半日（午後）13:00〜17:00/個別入力）・
  *      開始・終了・区分・対象教員。プリセット選択は始終時刻へ自動反映し、プリセット外は 個別入力 へ戻る。
- *      一覧カードは 区分・対象日(曜日)・期間ラベル＋始終時刻を出す（理由は出さない）
+ *      一覧カードは 区分・対象日(曜日)・期間ラベル＋始終時刻を出す（理由は出さない）。
+ *      「再読み込み」ボタンは撤廃済み（フィルタ行は フィルタ3ボタン＋件数ラベルだけ、refresh-cw 0件。
+ *      最新化は モーダル開店時・自操作直後・socket 通知で行う＝UI十条第3条）
  * 実行: npm run test:ui:fx  （ISSystem サーバーが必要 UI_BASE / UI_USER / UI_PASS）
  */
 import path from 'node:path';
@@ -84,6 +86,11 @@ check('梅雨の keyframes は傾き var(--fx-tilt) 固定・角度変化なし�
 check('瞬き系は粒子ごとに inline の top を 4% + i*7% + 0〜5% の帯で振る（CSS top:8% はフォールバック）',
   dashSrc.includes('4 + i * 7 + rnd() * 5') && dashSrc.includes('top:${y.toFixed(1)}%') &&
   /\.dash-fx-layer\.fx-twinkle \.dash-fx \{\s*top: 8%;/.test(cssSrc), null);
+
+// 瞬き系の帯（72% + 絵文字最大26px*scale1.12 + translateY(10px)）が枠内に収まる最小高さを局所锚で保証する
+// （上段グリッドの隣カードが薄いと労いカードが 105px まで縮み、72% の粒子が枠下端を越えた）
+check('労いカードの粒子枠は最小高さ锚 min-height calc(160px * var(--size-scale, 1))（局所锚・UI条第9条）',
+  /\.dash-fx-card \{[\s\S]*?min-height: calc\(160px \* var\(--size-scale, 1\)\);/.test(cssSrc), null);
 
 // ---- ブラウザ起動とログイン ----
 const browser = await puppeteer.launch({
@@ -517,17 +524,22 @@ check('0名表示の年休等タイルでもクリックで登録・確認モー
 await page.click('#absence-modal .modal-close-x');
 await sleep(400);
 
-// キーボード (Enter) でもモーダルが開く
-await page.evaluate(() => document.getElementById('dash-absence-trip-tile').focus());
+// キーボード (Enter) でもモーダルが開く（フォーカス実測＋開くまで最大4秒ポーリング。固定 sleep では描画/フォーカス復帰と競合して不安定）
+await page.focus('#dash-absence-trip-tile');
 await page.keyboard.press('Enter');
-await sleep(700);
-const byKey = await page.evaluate(() => ({
-  open: !document.getElementById('absence-modal').classList.contains('hidden'),
-  activeFilter: [...document.querySelectorAll('.absence-filter-btn')]
-    .filter((b) => b.classList.contains('text-accent-strong')).map((b) => b.dataset.absenceFilter),
-}));
-check('キーボード Enter でも出張タイルからモーダルが開く',
-  byKey.open && byKey.activeFilter[0] === 'TRIP', byKey);
+let byKey = null;
+for (let i = 0; i < 40; i++) {
+  byKey = await page.evaluate(() => ({
+    open: !document.getElementById('absence-modal').classList.contains('hidden'),
+    activeFilter: [...document.querySelectorAll('.absence-filter-btn')]
+      .filter((b) => b.classList.contains('text-accent-strong')).map((b) => b.dataset.absenceFilter),
+    focusedId: document.activeElement?.id || null
+  }));
+  if (byKey.open && byKey.activeFilter[0] === 'TRIP') break;
+  await sleep(100);
+}
+check('キーボード Enter でも出張タイルからモーダルが開く（フォーカス = dash-absence-trip-tile・4秒以内に開き TRIP フィルタ）',
+  byKey.open && byKey.activeFilter[0] === 'TRIP' && byKey.focusedId === 'dash-absence-trip-tile', byKey);
 
 // ---- 10. 年休等・出張モーダル（赤・黄色の人数枠なし、フィルタ+一覧が最上部、期間 08:30〜17:00 の記入欄） ----
 const modalHtml = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
@@ -608,6 +620,27 @@ const cards = await page.evaluate(() => {
 check('一覧カードは 区分・対象日(曜日)・期間ラベルと 始終時刻を出す（理由は出さない。本日のデモ3件）',
   cards.full && cards.pm && cards.am && cards.weekday && !cards.reasonRow && cards.cards === 3
   && cards.note === '表示: すべて (3 件)', cards);
+
+// 10b. 「再読み込み」ボタンは撤廃済み（UI十条第3条＝更新・再読み込み・リロードのボタンは無い。最新化は開店時・自操作直後・socket 通知）
+check('年休等・出張モーダルの「再読み込み」ボタンは HTML/JS から撤廃済み（absence-btn-refresh と「再読込」文言と再読み込みトーストゼロ）',
+  !modalHtml.includes('absence-btn-refresh') && !modalHtml.includes('再読込')
+  && !absSrc.includes('absence-btn-refresh')
+  && !absSrc.includes("showToast('年休等・出張登録を再読み込みしました'"), null);
+
+const filterRowFx = await page.evaluate(() => {
+  const row = document.getElementById('absence-filter-row');
+  const btns = [...row.querySelectorAll('button')];
+  return {
+    buttons: btns.length,
+    filterButtons: btns.filter((b) => b.dataset.absenceFilter).length,
+    refreshBtn: !!document.getElementById('absence-btn-refresh'),
+    refreshIcon: row.querySelectorAll('i[data-lucide="refresh-cw"]').length,
+    note: (document.getElementById('absence-filter-note')?.textContent || '').trim(),
+  };
+});
+check('フィルタ行は フィルタ3ボタン＋件数ラベルだけ（実測 button 3件・refresh-cw アイコン 0件・再読込ボタン無し）',
+  filterRowFx.buttons === 3 && filterRowFx.filterButtons === 3 && !filterRowFx.refreshBtn
+  && filterRowFx.refreshIcon === 0 && filterRowFx.note === '表示: すべて (3 件)', filterRowFx);
 
 await page.click('#absence-modal .modal-close-x');
 await sleep(300);

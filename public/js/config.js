@@ -70,9 +70,12 @@ export const APP_CONFIG = {
   CLOCK_INTERVAL_MS: 1000,
   WEATHER_REFRESH_MS: 600000, // 10 minutes
   DEFAULT_THEME: 'light-azure',
+  // デフォルトサイズは標準（html font-size 17.5px＝readability.css の基準。フルHDのサイズ感）
+  DEFAULT_SIZE: 'standard',
   STORAGE_KEYS: {
     AUTH_TOKEN: 'is_system_jwt_token_v251',
     USER_DATA: 'is_system_user_info_v251',
-    THEME_PREF: 'is_system_theme_preference_v251'
+    THEME_PREF: 'is_system_theme_preference_v251',
+    SIZE_PREF: 'is_system_size_preference_v1'
   }
 };

@@ -21,30 +21,37 @@ function weekdayLabel(key) {
  * @param {function(): string} opts.getDay 表示日 (YYYY-MM-DD) を読む
  * @param {function(string): void} opts.pickDay 表示日を選ぶ（タイムライン再読込）
  * @param {function(): string} opts.todayKey 本日 (YYYY-MM-DD)
+ * @param {function(): string|null} opts.getCategory 選択中カテゴリコード (null = すべて)。● をカテゴリタブの絞り込みと一致させる
  */
 export function createFacilityCalendar(opts) {
-  const { getDay, pickDay, todayKey } = opts;
+  const { getDay, pickDay, todayKey, getCategory } = opts;
 
   let calendarAnchor = `${getDay().slice(0, 7)}-01`;   // カレンダー表示月のアンカー（月初）
   let calMonthMenuOpen = false;
   let calMenuYear = Number(getDay().slice(0, 4));
   let calMenuDocBound = false;
 
-  /** 件数キャッシュを当月分だけ作る（表示日の件数は module 側が onDayCount で反映する） */
-  function putCounts(mkey, dateKey, n) {
-    const map = monthCountsCache[mkey] || (monthCountsCache[mkey] = {});
+  /** 件数キャッシュのキー = 月 + 選択中カテゴリ（カテゴリタブの絞り込みと ● を一致させる） */
+  const catCode = () => (getCategory ? String(getCategory() || '').toUpperCase() : '');
+  const cacheKeyOf = (key) => `${String(key).slice(0, 7)}|${catCode()}`;
+
+  /** 件数キャッシュを当月・当前カテゴリ分だけ作る（表示日の件数は module 側が markDayCount で反映する） */
+  function putCounts(ck, dateKey, n) {
+    const map = monthCountsCache[ck] || (monthCountsCache[ck] = {});
     map[dateKey] = n;
   }
 
   const monthCountsCache = {};
 
   async function loadMonthCounts(key) {
-    const mkey = key.slice(0, 7);
-    if (monthCountsCache[mkey]) return monthCountsCache[mkey];
+    const ck = cacheKeyOf(key);
+    if (monthCountsCache[ck]) return monthCountsCache[ck];
+    const params = { date: key };
+    if (catCode()) params.category = catCode();
     try {
-      const data = await apiGet('/facilities/month-counts', { date: key });
+      const data = await apiGet('/facilities/month-counts', params);
       const counts = (data && data.counts) || {};
-      monthCountsCache[mkey] = counts;
+      monthCountsCache[ck] = counts;
       return counts;
     } catch (err) {
       console.warn('[FacilityCalendar] 月別予約件数取得失敗:', err.message);
@@ -141,7 +148,7 @@ export function createFacilityCalendar(opts) {
     if (!calEl) return;
     const anchor = calendarAnchor || `${getDay().slice(0, 7)}-01`;
     const [y, m] = anchor.split('-').map(Number);
-    const counts = countsArg || monthCountsCache[anchor.slice(0, 7)] || {};
+    const counts = countsArg || monthCountsCache[cacheKeyOf(anchor)] || {};
     const today = todayKey();
     const lead = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
     const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -259,11 +266,22 @@ export function createFacilityCalendar(opts) {
     renderMiniCalendar();
   }
 
-  /** 表示日の予約件数を件数キャッシュへ反映して ● を追従させる */
+  /** 表示日の予約件数を当前カテゴリの件数キャッシュへ反映して ● を追従させる */
   function markDayCount(dateKey, n) {
-    const mkey = String(dateKey).slice(0, 7);
-    putCounts(mkey, dateKey, n);
+    const ck = cacheKeyOf(dateKey);
+    putCounts(ck, String(dateKey), n);
     syncMonth();
+  }
+
+  /** カテゴリタブが変わった時、開いているカレンダーの ● をそのカテゴリへ作り直す */
+  function refreshCategory() {
+    const cal = document.getElementById('facility-mini-cal');
+    if (!cal || cal.classList.contains('hidden')) return;
+    renderMiniCalendar();   // まずキャッシュで描画（未取得なら打点は消える）
+    loadMonthCounts(calendarAnchor).then((counts) => {
+      const again = document.getElementById('facility-mini-cal');
+      if (again && !again.classList.contains('hidden')) renderMiniCalendar(counts);
+    });
   }
 
   /** カレンダーの操作紐付け（日付セル・年月 ‹ ›・年月選択メニュー・外クリック・矢印移動） */
@@ -358,6 +376,6 @@ export function createFacilityCalendar(opts) {
     updateReadout();
   }
 
-  return { bind, updateReadout, toggle, open, close, keyHandler, syncMonth, markDayCount, gotoCalendarToday };
+  return { bind, updateReadout, toggle, open, close, keyHandler, syncMonth, markDayCount, refreshCategory, gotoCalendarToday };
 }
 

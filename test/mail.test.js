@@ -12,7 +12,7 @@ import mailService from '../src/services/mail.service.js';
 import mailModel from '../src/models/mail.model.js';
 import { query } from '../config/database.js';
 import { onlineUserIds } from '../src/utils/presence.js';
-import { parseMessage } from '../src/services/mail.transport.js';
+import { parseMessage, htmlToText, looksLikeHtml } from '../src/services/mail.transport.js';
 import { loginToken, bearer, closePool } from './helpers.js';
 import config from '../config/default.js';
 import { makeIdleHarness } from './mail.idle.mock.js';
@@ -477,8 +477,124 @@ describe('Mail 返信・転送 (reply / forward)', () => {
 });
 
 
+/** 上級設定の下書き・ごみ箱・送信済みフォルダ名が実 IMAP フォルダ名の同期に使う */
+describe('Mail フォルダ名マッピング (下書き・ごみ箱を IMAP フォルダ名へ対応付ける)', () => {
+  let token;
+  let userId;
+  let accountId;
+  const folderSettings = {
+    email_address: 'folders.test@issystem.example',
+    password: 'folder-secret-123',
+    imap_host: 'imap.issystem.example',
+    imap_port: 993,
+    smtp_host: 'smtp.issystem.example',
+    smtp_port: 465,
+    sent_folder: 'MySent',
+    draft_folder: 'MyDrafts',
+    trash_folder: 'MyTrash',
+  };
+  const rowRaw = (uid, subject) => ({
+    uid,
+    seen: true,
+    raw: `From: me@issystem.example\r\nSubject: ${subject}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n本文`,
+    internaldate: '12 Nov 2026 10:00:00 +0900',
+  });
+  /** search / fetch が閲覧要求した IMAP フォルダ名を記録する */
+  const probeFolder = (captured, uids, subject) => {
+    setProbeOverrides({
+      search: async (p) => { captured.folders.push(`search:${p.folder}`); return uids; },
+      fetch: async (p) => { captured.folders.push(`fetch:${p.folder}`); return uids.map((u) => rowRaw(u, subject)); },
+    });
+  };
+  const rowOf = async (uid) => {
+    const res = await query('SELECT folder, subject, html_stripped FROM mail_messages WHERE account_id = ? AND uid = ?', [accountId, uid]);
+    return res.rows[0] ?? null;
+  };
+
+  beforeAll(async () => {
+    token = await loginToken(app);
+    const created = await request(app).post('/api/mail/account').set('Authorization', bearer(token)).send(folderSettings);
+    expect(created.statusCode).toBe(201);
+    accountId = created.body.account.id;
+    // 設定フォームの下書き・ごみ箱フォルダ欄が DB へ保存される
+    expect(created.body.account.draft_folder).toBe('MyDrafts');
+    expect(created.body.account.trash_folder).toBe('MyTrash');
+    expect(created.body.account.sent_folder).toBe('MySent');
+    const me = await request(app).get('/api/auth/me').set('Authorization', bearer(token));
+    userId = String(me.body.user?.id ?? me.body.id);
+  });
+
+  afterAll(async () => {
+    setProbeOverrides({});
+    await request(app).delete('/api/mail/account').set('Authorization', bearer(token));
+  });
+
+  it('下書き同期は設定の MyDrafts を IMAP へ要求し、DB の folder は drafts になる', async () => {
+    const captured = { folders: [] };
+    probeFolder(captured, ['8101'], '下書きA');
+    const res = await mailService.syncImapFolder({ id: userId }, accountId, 'drafts');
+    expect(res.imap_folder).toBe('MyDrafts');
+    expect(captured.folders).toEqual(['search:MyDrafts', 'fetch:MyDrafts']);
+    expect(res.added).toBe(1);
+    const row = await rowOf('8101');
+    expect(row.folder).toBe('drafts');
+    expect(row.subject).toBe('下書きA');
+  });
+
+  it('ごみ箱同期は設定の MyTrash を IMAP へ要求し、DB の folder は trash になる', async () => {
+    const captured = { folders: [] };
+    probeFolder(captured, ['8102'], 'ごみ箱A');
+    const res = await mailService.syncImapFolder({ id: userId }, accountId, 'trash');
+    expect(res.imap_folder).toBe('MyTrash');
+    expect(captured.folders).toEqual(['search:MyTrash', 'fetch:MyTrash']);
+    expect(res.added).toBe(1);
+    const row = await rowOf('8102');
+    expect(row.folder).toBe('trash');
+    expect(row.subject).toBe('ごみ箱A');
+  });
+
+  it('送信済み同期は設定の MySent を IMAP へ要求し、DB の folder は sent になる', async () => {
+    const captured = { folders: [] };
+    probeFolder(captured, ['8103'], '送信A');
+    const res = await mailService.syncImapFolder({ id: userId }, accountId, 'sent');
+    expect(res.imap_folder).toBe('MySent');
+    expect(captured.folders).toEqual(['search:MySent', 'fetch:MySent']);
+    const row = await rowOf('8103');
+    expect(row.folder).toBe('sent');
+  });
+
+  it('フォルダ名を空欄で保存すると既定名 (INBOX / Sent / [Drafts] / [Trash]) へ戻る', async () => {
+    const created = await request(app).post('/api/mail/account').set('Authorization', bearer(token))
+      .send({ ...folderSettings, imap_folder: '', sent_folder: '', draft_folder: '', trash_folder: '' });
+    expect(created.body.account.imap_folder).toBe('INBOX');
+    expect(created.body.account.sent_folder).toBe('Sent');
+    expect(created.body.account.draft_folder).toBe('[Drafts]');
+    expect(created.body.account.trash_folder).toBe('[Trash]');
+
+    const captured = { folders: [] };
+    probeFolder(captured, ['8111'], '下書き既定');
+    const res = await mailService.syncImapFolder({ id: userId }, accountId, 'drafts');
+    expect(res.imap_folder).toBe('[Drafts]');
+    expect(captured.folders).toEqual(['search:[Drafts]', 'fetch:[Drafts]']);
+  });
+
+  it('HTML本文の下書きを同期すると html_stripped が立ち IMAP 要求は下書きフォルダ名になる', async () => {
+    const captured = { folders: [] };
+    const htmlRaw = 'From: me@issystem.example\r\nSubject: html下書き\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<p>alpha</p><p>beta</p>';
+    setProbeOverrides({
+      search: async (p) => { captured.folders.push(`search:${p.folder}`); return ['8121']; },
+      fetch: async (p) => { captured.folders.push(`fetch:${p.folder}`); return [{ uid: '8121', seen: true, raw: htmlRaw, internaldate: '12 Nov 2026 10:00:00 +0900' }]; },
+    });
+    const res = await mailService.syncImapFolder({ id: userId }, accountId, 'drafts');
+    expect(res.imap_folder).toBe('[Drafts]');
+    expect(res.added).toBe(1);
+    const row = await rowOf('8121');
+    expect(Number(row.html_stripped)).toBe(1);
+    expect(row.subject).toBe('html下書き');
+  });
+});
+
 /**
- * 受信ボックス (POST /api/mail/inbox/refresh)
  * IMAP 取得結果を DB へ書き込む経路。Date ヘッダー欠損・+0900 オフセット・UID 重複を扱う
  */
 describe('Mail 受信ボックス (inbox/refresh)', () => {
@@ -902,6 +1018,57 @@ describe('Mail 受信ボックス (inbox/refresh)', () => {
     });
 
     /**
+     * imap_more (GET /api/mail/messages): 受信箱の IMAP 過去分が残るかを常時 IDLE セッションの exists で判定する。
+     * 常時接続が無い (未接続) は未判定 null とする (IMAP に到達できないだけで「尽きた」と断定しない = クライアントは再試行する)。
+     * 受信箱以外は imap_more null。
+     */
+    it('GET /api/mail/messages の imap_more は常時接続の exists で判定し、未接続は未判定 (null) である', async () => {
+      setProbeOverrides({
+        openInbox: harnessOpenInbox,
+        newEnvelopes: harnessNewEnvelopes,
+        unseenEnvelopePage: harnessUnseenPage,
+        latestEnvelopePage: harnessLatestPage,
+        searchAll: harnessSearchAll,
+        envelopePage: harnessEnvelopePage,
+        bodyText: harnessBodyText,
+        attachmentBytes: harnessAttachmentBytes,
+      });
+      const stored = await mailModel.countMessages(accountId, 'inbox');
+      // 常時接続が無い (未接続) は未判定 null。送信ボックスは常に null
+      mailService.resetActiveWatch();
+      onlineUserIds.delete(userId);
+      const offline = await request(app).get('/api/mail/messages?folder=inbox').set('Authorization', bearer(token));
+      expect(offline.statusCode).toBe(200);
+      expect(offline.body.total).toBe(stored);
+      expect(offline.body.imap_more).toBeNull();
+      const sentOffline = await request(app).get('/api/mail/messages?folder=sent').set('Authorization', bearer(token));
+      expect(sentOffline.body.imap_more).toBeNull();
+
+      // 常時 IDLE セッションの exists が DB 保存数より多い = IMAP 側に過去分が残る
+      const io = makeIo();
+      state.exists = stored + 11; state.uidNext = stored + 12; state.maxUid = stored + 11;
+      state.lineQueue = []; state.envelopeQueue = {};
+      onlineUserIds.add(userId);
+      await mailService.ensureActiveWatchForUser(userId, io);
+      await settle(300);
+      const withPast = await request(app).get('/api/mail/messages?folder=inbox').set('Authorization', bearer(token));
+      expect(withPast.body.imap_more).toBe(true);
+      mailService.dropWatchForUser(userId);
+      onlineUserIds.delete(userId);
+
+      // exists が DB 保存数に届いている = IMAP 側の履歴は尽きた (真的に「これより過去のメールはありません」)
+      state.exists = stored; state.uidNext = stored + 1; state.maxUid = stored;
+      onlineUserIds.add(userId);
+      await mailService.ensureActiveWatchForUser(userId, io);
+      await settle(300);
+      const exhausted = await request(app).get('/api/mail/messages?folder=inbox').set('Authorization', bearer(token));
+      expect(exhausted.body.imap_more).toBe(false);
+      mailService.dropWatchForUser(userId);
+      onlineUserIds.delete(userId);
+      mailService.resetActiveWatch();
+    });
+
+    /**
      * メール接続設定の保存 (POST /api/mail/account) は cron の30秒照合を待たずに常時接続 (IMAP IDLE) を開き、
      * 受信箱の最新1ページを直ちに DB へ受信する (saveAccount が保存直後に ensureActiveWatchForUser を呼ぶ)。
      * クライアントは保存応答後の loadMailData() で受信箱を表示できる (=「再取得」を押さない)。
@@ -1042,4 +1209,67 @@ describe('parseMessage (mail.transport)', () => {
     expect(parseMessage('Date: Mon, 12 Nov 2026 10:00:00 GMT\r\n\r\nx').received_at).toBe('2026-11-12T10:00:00.000Z');
   });
 });
+
+
+/** raw HTML 本文をタグのまま表示しない (受信側でテキストへ変換し html_stripped を立てる) */
+describe('Mail HTML本文のテキスト化 (raw HTML のタグ表示を防ぐ)', () => {
+  it('htmlToText はタグを除去し、<br>・ブロックタグを行へ変え、HTMLエンティティをデコードする', () => {
+    // ブロックタグの閉じ+開始で段落間の空行が出る (ブラウザの <p> 区切りと同じ見た目)
+    expect(htmlToText('<p>alpha</p><p>beta</p>')).toBe('alpha\n\nbeta');
+    expect(htmlToText('a<br>b<div>c</div>d<hr>e')).toBe('a\nb\nc\nd\ne');
+    expect(htmlToText('1&nbsp;&amp;&lt;2&#39;3&#x2F;4')).toBe("1 &<2'3/4");
+    expect(htmlToText('<style>h{color:red}</style><script>bad()</script><p>x</p>')).toBe('x');
+    expect(htmlToText('<!-- c --><p>x<!--d--></p>')).toBe('x');
+    expect(htmlToText('a&nbsp;x&nbsp;')).toBe('a x');
+  });
+
+  it('looksLikeHtml はタグ列を HTML と判定し、比較記号だけの文はテキスト扱い', () => {
+    expect(looksLikeHtml('<p>alpha</p>')).toBe(true);
+    expect(looksLikeHtml('<div>a</div>')).toBe(true);
+    expect(looksLikeHtml('alpha < beta > gamma')).toBe(false);
+    expect(looksLikeHtml('plain text')).toBe(false);
+  });
+
+  it('text/html 単一の本文はタグを除去し html_stripped=true になる', () => {
+    const p = parseMessage('From: a@x.jp\r\nSubject: html\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<p>alpha</p><div>beta<br>gamma</div>');
+    expect(p.body).toBe('alpha\n\nbeta\ngamma');
+    expect(p.html_stripped).toBe(true);
+  });
+
+  it('multipart/alternative は text 部が勝つ (text が無いとき html をテキスト化し html_stripped=true)', () => {
+    const withText = [
+      'From: a@x.jp', 'Subject: multi',
+      'Content-Type: multipart/alternative; boundary="QB"', '',
+      '--QB', 'Content-Type: text/plain; charset=UTF-8', '', 'hello',
+      '--QB', 'Content-Type: text/html; charset=UTF-8', '', '<p>hello <b>world</b></p>',
+      '--QB--',
+    ].join('\r\n');
+    const plainWins = parseMessage(withText);
+    expect(plainWins.body).toBe('hello');
+    expect(plainWins.html_stripped).toBe(false);
+
+    const htmlOnly = [
+      'From: a@x.jp', 'Subject: html only',
+      'Content-Type: multipart/alternative; boundary="QHB"', '',
+      '--QHB', 'Content-Type: text/html; charset=UTF-8', '', '<p>alpha</p><p>beta</p>',
+      '--QHB--',
+    ].join('\r\n');
+    const stripped = parseMessage(htmlOnly);
+    expect(stripped.body).toBe('alpha\n\nbeta');
+    expect(stripped.html_stripped).toBe(true);
+  });
+
+  it('base64 の raw HTML 本文 (BODY.PEEK[TEXT] 相当) もテキスト化して html_stripped=true', () => {
+    const b64 = Buffer.from('<p>alpha</p><p>beta</p>', 'utf8').toString('base64');
+    const p = parseMessage([
+      'From: a@x.jp', 'Subject: raw', 'Content-Type: text/html; charset=UTF-8',
+      'Content-Transfer-Encoding: base64', '', b64,
+    ].join('\r\n'));
+    expect(p.body).toBe('alpha\n\nbeta');
+    expect(p.html_stripped).toBe(true);
+  });
+});
+
+
+
 

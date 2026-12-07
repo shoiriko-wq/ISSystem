@@ -103,8 +103,11 @@ uiFiles.forEach((f) => {
 // --- 4. サイドバーの現実（AGENTS.md 第8条）: CSS・JS と README・AGENTS.md の一致 ---
 const layouts = read('public/css/layouts.css');
 const mainJs = read('public/js/main.js');
-record('CSS 収納幅 67.25px !important', /width:\s*67\.25px\s*!important/.test(layouts));
-record('CSS main 余白 4.2rem（収納幅分を常時確保）', /padding-left:\s*4\.2rem\s*!important/.test(layouts));
+// 寸法はテーマ設定のサイズ係数（--size-scale）で伸縮する（標準は係数1＝UI十条の実測値）
+record('CSS 収納幅 calc(67.25px * var(--size-scale, 1)) !important',
+  /width:\s*calc\(67\.25px\s*\*\s*var\(--size-scale,\s*1\)\)\s*!important/.test(layouts));
+record('CSS main 余白 max(4.2rem, calc(67.25px * var(--size-scale, 1))) !important',
+  /padding-left:\s*max\(4\.2rem,\s*calc\(67\.25px\s*\*\s*var\(--size-scale,\s*1\)\)\)\s*!important/.test(layouts));
 record('CSS せり出し 16.3rem（広幅の main 追従）', /padding-left:\s*16\.3rem\s*!important/.test(layouts));
 record('CSS #app-body は position: relative（オーバーレイ）', /#app-body\s*\{[^}]*position:\s*relative/s.test(layouts));
 record('CSS は :hover と is-hover/is-focus を併用', /:hover/.test(layouts) && /is-hover/.test(layouts) && /is-focus/.test(layouts));
@@ -234,10 +237,12 @@ const cardsUiRow = uiRows.find((l) => l.includes('test:ui:cards')) || '';
 const socketUiRow = uiRows.find((l) => l.includes('test:ui:card-socket')) || '';
 const apiCardsRow = uiRows.find((l) => l.includes('/api/approvals/cards') && l.includes('simplecard.controller.js')) || '';
 
-record('README cards 実測値+処理済み条（924行・58項目・DISMISSED・#card-dismiss-btn・broadcastPrivate・include_dismissed）',
-  cardsUiRow.includes('924行') && cardsUiRow.includes('58項目') && cardsUiRow.includes('処理済み') &&
+record('README cards 実測値+処理済み条（1,170行・67項目・DISMISSED・#card-dismiss-btn・broadcastPrivate・include_dismissed・badge-needresp/badge-done）',
+  cardsUiRow.includes('1,170行') && cardsUiRow.includes('67項目') && cardsUiRow.includes('処理済み') &&
   cardsUiRow.includes('DISMISSED') && cardsUiRow.includes('#card-dismiss-btn') && cardsUiRow.includes('broadcastPrivate') &&
-  cardsUiRow.includes('include_dismissed'));
+  cardsUiRow.includes('include_dismissed') &&
+  cardsUiRow.includes('badge-needresp') && cardsUiRow.includes('badge-done') &&
+  cardsUiRow.includes('#cards-list .border.border-info') && cardsUiRow.includes('#cards-list .border.border-main'));
 
 record('README card-socket 実測値+処理済み条（318行・16項目・card:dismissed・user:<id> のみ）',
   socketUiRow.includes('318行') && socketUiRow.includes('16項目') && socketUiRow.includes('card:dismissed') &&
@@ -264,7 +269,247 @@ record('コードの処理済み実在（simple_card_dismissals・POST/DELETE /d
   fs.readFileSync(path.join(ROOT, 'src/controllers/simplecard.controller.js'), 'utf8').includes('broadcastPrivate') &&
   fs.readFileSync(path.join(ROOT, 'public/js/modules/cards.module.js'), 'utf8').includes('data-card-filter="DISMISSED"'));
 
-// --- 表示 ---
+// --- 10. 施設カテゴリタブ（chips）の実装と文档の一致（2026-12-04） ---
+// chips は日程バーの1行下、件数はカテゴリの施設数、ミニカレンダーの ● は選択カテゴリの予約件数へ絞る。
+const routesSrc = read('src/routes/index.js');
+const idxMonth = routesSrc.indexOf("'/facilities/month-counts'");
+const idxFidRes = routesSrc.indexOf("'/facilities/:facilityId/reservations'");
+const idxOrder = routesSrc.indexOf("'/facilities/order'");
+const idxFid = routesSrc.indexOf("'/facilities/:facilityId'");
+record('施設: routes の登録順と権限（month-counts と order は :facilityId より前、categories POST/DELETE は requireAdminRole）',
+  idxMonth >= 0 && idxFidRes >= 0 && idxMonth < idxFidRes && idxOrder >= 0 && idxFid >= 0 && idxOrder < idxFid &&
+  routesSrc.includes("router.get('/facilities/categories', authenticateToken") &&
+  routesSrc.includes("router.post('/facilities/categories', authenticateToken, requireAdminRole") &&
+  routesSrc.includes("router.delete('/facilities/categories/:code', authenticateToken, requireAdminRole"));
+
+const schemaSrc = read('db/schema.sql');
+const catCodes = ['ROOM', 'GYM', 'HALL', 'MEETING', 'LAB', 'SPECIAL', 'OUTDOOR', 'EQUIPMENT', 'VEHICLE', 'OTHER'];
+record('施設: schema の facility_categories（code/name UNIQUE・lower(code)・sort index・既定10件）',
+  schemaSrc.includes('CREATE TABLE IF NOT EXISTS facility_categories') &&
+  schemaSrc.includes('uniq_facility_category_code') && schemaSrc.includes('idx_facility_categories_sort') &&
+  catCodes.every((c) => schemaSrc.includes(`('${c}',`)));
+
+const facilityUi = read('public/js/modules/facility.module.js');
+const calendarUi = read('public/js/modules/facility-calendar.js');
+record('施設: UI の chips・ADMIN 区画・カテゴリ件数パラメータ（facility-cat-chip-row・facility-cat-admin-btn・params.category）',
+  facilityUi.includes('facility-cat-chip-row') && facilityUi.includes('facility-cat-chip') &&
+  facilityUi.includes('facility-cat-admin-btn') && facilityUi.includes('facility-cat-add-form') &&
+  facilityUi.includes('renderCategoryChips') && calendarUi.includes('params.category = catCode()'));
+
+const facilityChipRow = uiRows.find((l) => l.includes('#facility-cat-chip-row')) || '';
+record('README chips 実測値条（11個・9999px・高39/36px・枠2px実線・700/500・opacity0.85・font-size14.35px・categoryChipHtml L182-194）',
+  facilityChipRow.includes('11個') && facilityChipRow.includes('9999px') && facilityChipRow.includes('39px') &&
+  facilityChipRow.includes('36px') && facilityChipRow.includes('2px 実線') && facilityChipRow.includes('700') &&
+  facilityChipRow.includes('500') && facilityChipRow.includes('0.85') && facilityChipRow.includes('14.35px') &&
+  facilityChipRow.includes('`categoryChipHtml` L182-194'));
+
+const facilityGateRow = uiRows.find((l) => l.includes('test:ui:facility') && l.includes('全ゲート実測')) || '';
+record('README 全ゲート条（test:ui:facility 688行・43項目 ALL PASSED・CHECK 7項目 OK・1,172行・341テスト）',
+  facilityGateRow.includes('688行') && facilityGateRow.includes('43項目 ALL PASSED') &&
+  facilityGateRow.includes('`CHECK` 7項目 OK') && facilityGateRow.includes('1,172行') &&
+  facilityGateRow.includes('341テスト'));
+
+const facilityTestRow = uiRows.find((l) => l.startsWith('| `test/facility.test.js`')) || '';
+record('README facility テスト条（32項目 ALL PASS・/api/facilities/categories・CAT_n 採番）',
+  facilityTestRow.includes('32項目 ALL PASS') && facilityTestRow.includes('CAT_n') &&
+  facilityTestRow.includes('/api/facilities/categories'));
+
+record('仕様書 chips・絞り込み・DB・API（visibleFacilities・markDayCount・193インデックス・L190/L195・32項目・43項目）',
+  spec.includes('visibleFacilities()') && spec.includes('markDayCount()') &&
+  spec.includes('params.category') && spec.includes('catCode()') && spec.includes('193インデックス') &&
+  spec.includes('`src/routes/index.js` L190') && spec.includes('L176') && spec.includes('L186') &&
+  spec.includes('32項目 ALL PASS') && spec.includes('43項目 ALL PASSED') &&
+  spec.includes('adminCatRows 10'));
+
+const humanChecks = read('human-checks.md');
+record('human-checks 第7節（施設カテゴリ追加・削除・socket facility:master_changed・CAT_n 採番・施設残409）',
+  humanChecks.includes('第7節') && humanChecks.includes('facility:master_changed') &&
+  humanChecks.includes('CAT_') && humanChecks.includes('409') &&
+  humanChecks.includes('facility-cat-admin-btn'));
+
+// --- 11. テーマ設定のサイズ（html root font-size のプリセットと px 锚の係数。2026-12-05） ---
+// サイズは html の font-size（rem の基準）で全寸法が伸縮し、px 直書きの锚は --size-scale で同じ係数で動く。
+const readabilityCss = read('public/css/readability.css');
+const componentsCss = read('public/css/components.css');
+const configJs = read('public/js/config.js');
+const stateJs = read('public/js/state.js');
+const themeJs = read('public/js/theme.js');
+const sizeTest = read('scripts/test-ui-theme-size.mjs');
+
+const sizeClassLines = [
+  'html.ui-size-compact  { font-size: 15.75px; --size-scale: 0.9; }',
+  'html.ui-size-standard { font-size: 17.5px;  --size-scale: 1; }',
+  'html.ui-size-large    { font-size: 19.6px;  --size-scale: 1.12; }',
+  'html.ui-size-xl       { font-size: 21px;    --size-scale: 1.2; }',
+];
+record('readability §1 のサイズクラス4（15.75/17.5/19.6/21px と --size-scale 0.9/1/1.12/1.2）',
+  sizeClassLines.every((s) => readabilityCss.includes(s)), sizeClassLines.filter((s) => readabilityCss.includes(s)).length + '/4');
+
+record('px 锚は calc(px * var(--size-scale, 1))（共有リンク見出し 17.5px・未読メール行 74px・未読マーカ 14px・収納時バッヂ 8.2px）',
+  readabilityCss.includes('font-size: calc(17.5px * var(--size-scale, 1)) !important;') &&
+  componentsCss.includes('height: calc(74px * var(--size-scale, 1));') &&
+  componentsCss.includes('font-size: calc(14px * var(--size-scale, 1))') &&
+  layouts.includes('font-size: calc(8.2px * var(--size-scale, 1)) !important;'));
+
+record('config の既定サイズ standard と STORAGE_KEYS.SIZE_PREF（is_system_size_preference_v1）',
+  configJs.includes("DEFAULT_SIZE: 'standard'") && configJs.includes("SIZE_PREF: 'is_system_size_preference_v1'"));
+
+record('state.js の setSizeState（SIZE_PREF へ保存）と currentSize、theme.js の applySize（読み込み時に適用）',
+  stateJs.includes('export function setSizeState(sizeId)') && stateJs.includes('currentSize: storedSize') &&
+  themeJs.includes('export function applySize(sizeId)') && themeJs.includes('applySize(state.currentSize)'));
+
+const sizePresets = [['compact', '15.75', '0.9'], ['standard', '17.5', '1'], ['large', '19.6', '1.12'], ['xl', '21', '1.2']];
+record('SIZE_PRESETS 4件（compact 15.75/0.9・standard 17.5/1・large 19.6/1.12・xl 21/1.2）',
+  sizePresets.every(([id, px, sc]) => themeJs.includes(`id: '${id}'`) && themeJs.includes(`px: ${px}`) && themeJs.includes(`scale: ${sc}`)));
+
+record('index.html のテーマ設定モーダル（サイズ grid が配色 grid より前・タイトルはテーマ設定）',
+  uiHtml.includes('id="size-modal-grid"') && uiHtml.includes('id="theme-modal-grid"') &&
+  uiHtml.indexOf('id="size-modal-grid"') < uiHtml.indexOf('id="theme-modal-grid"') && uiHtml.includes('テーマ設定'));
+
+const sizeChecks = (sizeTest.match(/^\s*check\(/gm) || []).length;
+const sizeLines = sizeTest.split(/\r?\n/).length;
+record('サイズテスト25項目と411行（削除・スキップなし）', sizeChecks === 25 && sizeLines === 411, `check=${sizeChecks} 行数=${sizeLines}`);
+
+record(`README と仕様書のサイズ記述（is_system_size_preference_v1・test:ui:theme-size・${uiCount}スクリプト）`,
+  readme.includes('is_system_size_preference_v1') && readme.includes('test:ui:theme-size') &&
+  readme.includes(`${uiCount}スクリプト`) && specText.includes('is_system_size_preference_v1') &&
+  specText.includes('test:ui:theme-size') && specText.includes(`${uiCount}スクリプト`));
+
+record('CHANGELOG のサイズ条（テーマ設定・is_system_size_preference_v1・25項目）',
+  changelogText.includes('テーマ設定') && changelogText.includes('is_system_size_preference_v1') &&
+  changelogText.includes('25項目'));
+
+const mailTest = fs.readFileSync('scripts/test-mail-setup.mjs', 'utf8');
+const columnsTest = fs.readFileSync('scripts/test-exam-basic-columns.mjs', 'utf8');
+const fxTest = fs.readFileSync('scripts/test-dash-fx.mjs', 'utf8');
+
+record('施設タイムライン名称列の局所锚（`#view-facility .facility-name-cell` width min(10rem,100%) !important と内側 min-width:880px）',
+  componentsCss.includes('width: min(10rem, 100%) !important') &&
+  componentsCss.includes('#view-facility .timeline-scroll-container > div') &&
+  componentsCss.includes('min-width: 880px'));
+
+record('README と仕様書の局所锚記述（components.css L1774-1779・標準で名称列 175px）',
+  readme.includes('L1774-1779') && readme.includes('175px') &&
+  specText.includes('L1774-1779') && specText.includes('175px'));
+
+record('メール受信ボタンのIMAP失敗トーストは polling（固定 sleep 2.5秒ではない）',
+  mailTest.includes("t.includes('受信できませんでした')") && mailTest.includes('for (let i = 0; i < 40'));
+
+record('考査基本チップクリックは clicked 条件（中央→角の elementFromPoint 確認・クリックと Shift 範囲選択で clickedA/clickedB を期待値へ込む）',
+  columnsTest.includes('onA && clickedA') && columnsTest.includes('rangeOn && clickedB') &&
+  columnsTest.includes('elementFromPoint(p.x, p.y)') &&
+  columnsTest.includes('hit?.dataset?.cc === cid'));
+
+record('労いカード粒子枠の最小高さ锚（`components.css` L1947・`--size-scale` 追従の局所 rule・UI条第9条）',
+  componentsCss.includes('min-height: calc(160px * var(--size-scale, 1));') &&
+  specText.includes('min-height: calc(160px * var(--size-scale, 1))') &&
+  readme.includes('min-height: calc(160px * var(--size-scale, 1))') &&
+  fxTest.includes('min-height calc(160px * var(--size-scale, 1))'));
+
+// --- 13. 年休等・出張モーダルの「再読み込み」ボタン撤廃と socket live 更新（v3.2.2追加13・2026-12-06） ---
+// モーダルに再読み込みボタンは無い（UI条第3条）。最新化は 開店直後の再取得・自操作直後の再取得・absence:updated。
+const absenceUi = read('public/js/modules/absence.module.js');
+const socketUi = read('public/js/socket.js');
+const absenceCtrl = read('src/controllers/absence.controller.js');
+const socketEventsTest = read('scripts/test-socket-events.mjs');
+const seChecks = (socketEventsTest.match(/^\s*check\(/gm) || []).length;
+record('年休等・出張: 再読み込みボタンは HTML/JS 0件、live 更新の配線（isAbsenceModalOpen / refreshAbsenceLive / scheduleAbsenceLiveRefresh と socket.js のモーダル開店中判定・再接続追従、server の io.emit）',
+  !uiHtml.includes('absence-btn-refresh') && !uiHtml.includes('再読込') &&
+  !absenceUi.includes('absence-btn-refresh') &&
+  absenceUi.includes('export function isAbsenceModalOpen()') &&
+  absenceUi.includes('export function refreshAbsenceLive()') &&
+  absenceUi.includes('export function scheduleAbsenceLiveRefresh()') &&
+  socketUi.includes('isAbsenceModalOpen()') &&
+  socketUi.includes('scheduleAbsenceLiveRefresh()') &&
+  socketUi.includes('refreshAbsenceLive()') &&
+  absenceCtrl.includes("io.emit('absence:updated'"));
+record('年休等・出張の live 検証18項目（test-socket-events.mjs の check 実測）と README・仕様書の撤廃記述',
+  seChecks === 18 && readme.includes('absence-btn-refresh') && specText.includes('absence-btn-refresh') &&
+  readme.includes('isAbsenceModalOpen') && specText.includes('isAbsenceModalOpen') &&
+  readme.includes('scheduleAbsenceLiveRefresh') && specText.includes('scheduleAbsenceLiveRefresh') &&
+  fxTest.includes('absence-btn-refresh'));
+
+// --- 14. ヘッダーの1行固定と段階的非表示（天気 → 日時 → 更新履歴＝v3.2.2追加14・2026-12-06） ---
+// 幅が狭くなったら header-layout.js が px 実測で 天気 → 日時 → 更新履歴 を隠す（可逆・しきい値ハードコードなし）。
+const headerLayoutJs = read('public/js/header-layout.js');
+const headerLayoutTest = read('scripts/test-header-layout.mjs');
+const hlChecks = (headerLayoutTest.match(/^\s*check\(/gm) || []).length;
+record('ヘッダー1行固定 CSS（.app-header flex-wrap:nowrap + overflow:hidden・ツールバー min-width:0・data-header-hidden は自前 display:none !important）',
+  /app-header\s*\{[^}]*flex-wrap:\s*nowrap[^}]*overflow:\s*hidden/.test(componentsCss) &&
+  componentsCss.includes('.header-toolbar') && componentsCss.includes('min-width: 0') &&
+  componentsCss.includes('[data-header-hidden="true"]') && componentsCss.includes('display: none !important'));
+record('header-layout.js は tier0..3 の必要幅をすべて実測し、内側幅に収まる最初の tier を選ぶ（しきい値ハードコードなし・アカウント枠は隠さない・ui-size-changed で再測測・snap 公開）',
+  headerLayoutJs.includes('const HEADER_TIER_ITEMS = [') &&
+  headerLayoutJs.includes('const MAX_TIER = 3;') &&
+  headerLayoutJs.includes("const HEADER_USER_ID = 'header-user';") &&
+  headerLayoutJs.includes('for (let t = 0; t <= MAX_TIER; t++)') &&
+  headerLayoutJs.includes('neededTiers[t] = Math.round') &&
+  headerLayoutJs.includes('if (neededTiers[t] <= avail) { tier = t; break; }') &&
+  headerLayoutJs.includes("'ui-size-changed'") &&
+  headerLayoutJs.includes('window.__headerLayoutSnap'));
+const headerTierOrder = [...uiHtml.matchAll(/id="([^"]+)"[^>]*data-header-tier="(\d)"/g)]
+  .map((m) => [m[1], Number(m[2])]).filter(([id]) => id !== 'app-header');
+record('index.html の隠す順（天気 1 → 日時 2 → 更新履歴 3）とアカウント枠は tier なし、main.js の initHeaderLayout() 初期化',
+  headerTierOrder.length === 3 &&
+  headerTierOrder[0][0] === 'weather-widget-btn' && headerTierOrder[0][1] === 1 &&
+  headerTierOrder[1][0] === 'header-clock' && headerTierOrder[1][1] === 2 &&
+  headerTierOrder[2][0] === 'header-notifications' && headerTierOrder[2][1] === 3 &&
+  /id="app-header"[^>]*data-header-tier="0"/.test(uiHtml) &&
+  uiHtml.includes('id="header-user"') && !/id="header-user"[^>]*data-header-tier/.test(uiHtml) &&
+  mainJs.includes('initHeaderLayout()') && mainJs.includes("from './header-layout.js'"));
+record('モバイルのヘッダー折り返し（flex-wrap:wrap）と height:auto、天気枠 display:none ハードコードは撤去済み（layouts.css）',
+  !/\.app-header\s*\{[^}]*flex-wrap:\s*wrap/.test(layouts) &&
+  !/\.app-header\s*\{[^}]*height:\s*auto/.test(layouts) &&
+  !/weather-widget-btn\s*\{[^}]*display:\s*none/.test(layouts));
+record('ヘッダー検証36項目（15 check 呼び出し・削除なし）と README・仕様書の段階記述',
+  hlChecks === 15 &&
+  scripts['test:ui:header-layout'] === 'node scripts/test-header-layout.mjs' &&
+  readme.includes('test:ui:header-layout') && specText.includes('test:ui:header-layout') &&
+  readme.includes('36項目 ALL PASSED') && specText.includes('36項目 ALL PASSED') &&
+  readme.includes('needed[0..3]') && specText.includes('needed[0..3]') &&
+  readme.includes('data-header-hidden') && specText.includes('data-header-hidden') &&
+  readme.includes('header-layout.js') && specText.includes('header-layout.js'));
+
+
+// --- 15. ヘッダーのドロップダウンは body 直下 z-70 のレイヤの子で、アンカー枠の px 実測に置く（v3.2.2追加16・2026-12-06） ---
+// ヘッダーは h-16 固定高 + overflow:hidden + z-30 の stacking context。面板をヘッダー markup に置くと
+// クリップされ本体コンテンツに覆われる。body 直下 #header-dropdown-layer（z-70・pe:none）の子とし、
+// 位置はアンカー枠 getBoundingClientRect() 実測（しきい値ハードコードなし）。
+const headerDropdownTest = read('scripts/test-header-dropdown.mjs');
+const hdChecks = (headerDropdownTest.match(/^\s*check\(/gm) || []).length;
+const headerMark = uiHtml.slice(uiHtml.indexOf('id="app-header"'), uiHtml.indexOf('</header>') + 9);
+const layerStart = uiHtml.indexOf('<div id="header-dropdown-layer"');
+record('ドロップダウン2枚はヘッダー markup に無く body 直下 #header-dropdown-layer の子（アンカー属性 data-header-anchor）',
+  layerStart > 0 && headerMark.length > 0 &&
+  !headerMark.includes('notification-dropdown-menu') && !headerMark.includes('user-dropdown-menu') &&
+  uiHtml.indexOf('id="notification-dropdown-menu"') > layerStart &&
+  uiHtml.indexOf('id="user-dropdown-menu"') > layerStart &&
+  uiHtml.includes('data-header-anchor="notification-btn"') &&
+  uiHtml.includes('data-header-anchor="user-menu-btn"'));
+record('#header-dropdown-layer（fixed・inset:0・z-70・pointer-events:none）と .header-dropdown（fixed・z-70 !important・pointer-events:auto）',
+  /#header-dropdown-layer\s*\{[^}]*position:\s*fixed[^}]*inset:\s*0[^}]*z-index:\s*70[^}]*pointer-events:\s*none/.test(componentsCss) &&
+  /\.header-dropdown\s*\{[^}]*position:\s*fixed[^}]*z-index:\s*70\s*!important[^}]*pointer-events:\s*auto/.test(componentsCss));
+record('header-layout.js はアンカー2組の px 実測（getBoundingClientRect・html font-size 0.5分・右辺揃え・viewport clamp）と header tier 再計算での reanchor',
+  headerLayoutJs.includes('const HEADER_DROPDOWNS = [') &&
+  headerLayoutJs.includes("dropdown: 'notification-dropdown-menu', button: 'notification-btn'") &&
+  headerLayoutJs.includes("dropdown: 'user-dropdown-menu', button: 'user-menu-btn'") &&
+  headerLayoutJs.includes('getBoundingClientRect') &&
+  headerLayoutJs.includes('export function anchorHeaderDropdown') &&
+  headerLayoutJs.includes('export function reanchorOpenDropdowns') &&
+  headerLayoutJs.includes('reanchorOpenDropdowns();'));
+const uiHelpersJs = read('public/js/ui-helpers.js');
+record('main.js と ui-helpers.js はドロップダウンを開いたとき position 実測を呼ぶ（テーマ設定モーダルはアカウントメニューを閉じる）',
+  mainJs.includes("import { initHeaderLayout, anchorHeaderDropdown } from './header-layout.js';") &&
+  mainJs.includes("anchorHeaderDropdown('user-dropdown-menu')") &&
+  uiHelpersJs.includes("import { anchorHeaderDropdown } from './header-layout.js';") &&
+  uiHelpersJs.includes("anchorHeaderDropdown('notification-dropdown-menu')"));
+record('ヘッダードロップダウン検証37項目（削除・弱化なし）と README・仕様書の記述',
+  hdChecks === 37 &&
+  scripts['test:ui:header-dropdown'] === 'node scripts/test-header-dropdown.mjs' &&
+  readme.includes('test:ui:header-dropdown') && specText.includes('test:ui:header-dropdown') &&
+  readme.includes('37項目 ALL PASSED') && specText.includes('37項目 ALL PASSED') &&
+  readme.includes('#header-dropdown-layer') && specText.includes('#header-dropdown-layer') &&
+  readme.includes('data-header-anchor') && specText.includes('data-header-anchor'));
 
 // --- 表示 ---
 console.log('=== ドキュメント検証レポート ===');

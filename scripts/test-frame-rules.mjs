@@ -382,6 +382,9 @@ check('「承認依頼一覧へ」ボタンは指カーソルを維持する', a
 // h3.font-bold.text-sm.text-main.flex.items-center.gap-2 の先頭に w-4 h-4 アイコンを置く。
 // 「年休等・出張」と「簡易承認」は従来 justify-between でアイコンを右端へ置き、タイトルが先だった
 // （見出しが左揃えで揃わず、アイコン位置が他のセクションとずれていた）。
+// font-size も全7見出しを text-sm へ統一する（2026-12-06）。readability.css §2 は
+// .text-xs を 1rem（17.5px）・.text-sm を 1.12rem（19.6px）へ !important で固定するため、
+// 「簡易承認」だけ text-xs のままだと他6見出しより 2.1px 小さい描画だった（実測で検出できる）。
 const headingOrder = await page.evaluate(() => [...document.querySelectorAll('#view-dashboard h3')]
   .map((h) => {
     const cs = getComputedStyle(h);
@@ -397,13 +400,15 @@ const headingOrder = await page.evaluate(() => [...document.querySelectorAll('#v
       gap: parseFloat(cs.columnGap),
       display: cs.display,
       align: cs.alignItems,
+      fontSize: parseFloat(cs.fontSize),
     };
   }));
-check('ダッシュボード見出しはアイコンが先・タイトルが後（w-4=26.25px アイコン・gap 8.75px・見出しの左端にアイコン）',
+check('ダッシュボード見出しはアイコンが先・タイトルが後（w-4=26.25px アイコン・gap 8.75px・見出しの左端にアイコン・全7見出し text-sm=19.6px）',
   headingOrder.length === 7 && headingOrder.every((h) => h.iconFirst && h.display === 'flex' && h.align === 'center' &&
     Math.abs(h.iconW - 26.25) < 0.6 && Math.abs(h.iconH - 26.25) < 0.6 && Math.abs(h.gap - 8.75) < 0.6 && h.iconInset >= 0 &&
+    Math.abs(h.fontSize - 19.6) < 0.6 &&
     h.title.length > 0),
-  headingOrder.map((h) => `${h.title} iconFirst=${h.iconFirst} icon=${h.iconW}x${h.iconH} inset=${h.iconInset} gap=${h.gap}`).join(' | '));
+  headingOrder.map((h) => `${h.title} iconFirst=${h.iconFirst} icon=${h.iconW}x${h.iconH} inset=${h.iconInset} gap=${h.gap} fs=${h.fontSize}`).join(' | '));
 
 // ---- R4: ダッシュボード 4セクションの記事カードもトップ3記事カードと同じホバーアニメーション ----
 const dashArticleSelectors = ['#dash-pinned-bulletins', '#dash-news-summary', '#dash-today-facilities', '#dash-today-schedules'];

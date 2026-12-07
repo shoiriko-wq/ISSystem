@@ -18,6 +18,37 @@
   animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* 収納時（非 hover / is-hover / is-focus）の未読バッヂ: アイコンのみタイルの右上オーバーレイとして出す。
+   行（.nav-item）に position:relative を置き、バッヂはタイル内側（top 1.5px / right 2px）に置くので
+   nav / sidebar の overflow クリップで見切れない。count 0（hidden クラス）は描かない。
+   pointer-events:none で行の初回クリックをタイルへ通す（バッヂが実クリックを吸わない）。
+   sidebar / nav / 行の transition を止める — transform の合成レイヤが新増要素の描画を右（69px）へ
+   ズラして nav の clip で消す実測（1280px 768px 収納で pixel 実測）。フォントはタイル内に収まる 8.2px。
+   せり出し時は下の rule で position:static + margin-left:auto（行の右端の列）へ戻す。 */
+#app-body .app-sidebar:not(:hover):not(.is-hover):not(.is-focus) {
+  transition: none !important;
+}
+#app-body .app-sidebar:not(:hover):not(.is-hover):not(.is-focus) nav {
+  transition: none !important;
+}
+#app-body .app-sidebar:not(:hover):not(.is-hover):not(.is-focus) .nav-item {
+  position: relative !important;
+  transition: none !important;
+}
+#app-body .app-sidebar:not(:hover):not(.is-hover):not(.is-focus) .nav-badge:not(.hidden) {
+  display: inline-flex !important;
+  position: absolute !important;
+  top: calc(1.5px * var(--size-scale, 1));
+  right: calc(2px * var(--size-scale, 1));
+  left: auto;
+  margin-left: 0 !important;
+  z-index: 2;
+  pointer-events: none;
+  max-width: calc(27px * var(--size-scale, 1));
+  overflow: hidden;
+  white-space: nowrap;
+}
+
 /* 2. Responsive Dashboard Grid */
 /* 4セクション全体を囲むグループ枠は描かない（枠はセクションカードと記事カードが描く） */
 .dashboard-grid {
@@ -92,6 +123,13 @@
   background-color: var(--bg-sidebar);
   display: flex;
   flex-direction: column;
+}
+
+/* モバイル（≤767px）: 16rem（280px）のチャンネル列は 390px 幅でcomposer を潰す（送信欄の残り 98px）。
+   列を 9.5rem（166.25px）へ絞 composer 行に約200px残し、📎・入力欄・送信が1行で潰れないようにする
+   （composer の下揃え1行と入力欄の初期1行は components.css。実測は README と仕様書 §14 のチャット添付条）。 */
+@media (max-width: 767px) {
+  .chat-sidebar-channels { width: 9.5rem; }
 }
 
 .chat-main-area {
@@ -270,8 +308,10 @@
     height: 100%;
     /* 収納幅（rem 基準 17.5px）= sidebar枠(左2+右3=5) + sidebar余白(左0.2rem=3.5+右3.5=7)
        + nav余白(左0.35rem=6.125+右0.5rem=8.75=14.875) + nav枠(3) + 正方形タイル(2.25rem=39.375)
-       = 67.25px（nav のコンテンツ幅 = 39.375 = タイル幅なので行は 100% で縮まない） */
-    width: 67.25px !important;
+       = 67.25px（nav のコンテンツ幅 = 39.375 = タイル幅なので行は 100% で縮まない）。
+       テーマ設定のサイズ係数（--size-scale）でタイル・余白と同一係数で伸縮させる
+       （rem 基準の寸法と px 直書きの锚がずれて重ならないため）。 */
+    width: calc(67.25px * var(--size-scale, 1)) !important;
     z-index: 30;
     padding: 0.5rem 0.2rem !important;
     box-shadow: 0 0 0 rgba(0, 0, 0, 0);
@@ -409,10 +449,35 @@
     margin-inline-end: 0 !important;
   }
 
-  /* せり出し前はカウントバッジ・バージョン表記を隠す */
-  .app-sidebar .nav-badge,
+  /* バージョン表記はせり出し前に隠す（バッヂは下にicons-onlyルールで出す） */
   .app-sidebar .sidebar-version {
     display: none !important;
+  }
+
+  /* アイコンのみ（収納）でも未読バッヂを出す — バッチはアイコンタイルの右上角のオーバーレイ。
+     タイル内側（right 2px・top 1.5px）に置くので nav / sidebar の overflow クリップで見切れない。
+     count 0（hidden クラス）は出さない。行の初回クリックを吸収しないよう pointer-events:none
+     （バッヂの上を実クリックしてもタイルのリンクがタブを切り替える）。
+     影は使わない（UI十条1）。フォントはタイル内に収まる 8.2px（99+ の3文字でタイル幅内）。
+     せり出し（hover / is-hover / is-focus）時は下の rule で position:static へ戻し、行の右端の列へ揃える。 */
+  #app-body .app-sidebar:not(:hover):not(.is-hover):not(.is-focus) .nav-item {
+    position: relative !important;
+  }
+
+  #app-body .app-sidebar:not(:hover):not(.is-hover):not(.is-focus) .nav-badge:not(.hidden) {
+    display: inline-flex !important;
+    position: absolute !important;
+    top: calc(1.5px * var(--size-scale, 1));
+    right: calc(2px * var(--size-scale, 1));
+    margin: 0 !important;
+    padding: calc(1px * var(--size-scale, 1)) calc(3.5px * var(--size-scale, 1)) !important;
+    font-size: calc(8.2px * var(--size-scale, 1)) !important;
+    line-height: 1.15 !important;
+    border-radius: 9999px;
+    max-width: calc(27px * var(--size-scale, 1));
+    overflow: hidden;
+    white-space: nowrap;
+    pointer-events: none;
   }
 
   /* せり出し時は「未読があるバッヂだけ」出す（count 0 の hidden を !important で
@@ -442,6 +507,10 @@
   #app-body .app-sidebar:hover nav .nav-item .nav-badge,
   #app-body .app-sidebar.is-hover nav .nav-item .nav-badge,
   #app-body .app-sidebar.is-focus nav .nav-item .nav-badge {
+    position: static !important;
+    top: auto !important;
+    right: auto !important;
+    pointer-events: auto !important;
     margin-left: auto !important;
     margin-inline-end: 0 !important;
     flex: 0 0 auto;
@@ -451,8 +520,11 @@
   /* 右余白は収納時とせり出し時で同一（sidebar 0.2rem=3.5 / nav 0.5rem=8.75 /
      行 0.2rem=3.5）。nav の右余白はホバーリングのリング(5)+スライド(3)を
      nav の overflow で見切れさせないための余白。 */
+  /* 左余白は標準 4.2rem(73.5px)。テーマ設定でコンパクトへ縮めると rem の余白が収納
+     サイドバーの幅（px 锚＝67.25px×係数）より短くなりコンテンツがバーに重なるため、
+     max() でバー幅を下側 bounds に固定する（標準・大きめ・拡大は rem 余白が勝つ＝実測不変）。 */
   main {
-    padding-left: 4.2rem !important;
+    padding-left: max(4.2rem, calc(67.25px * var(--size-scale, 1))) !important;
   }
 
   /* 広幅画面 (≥1100px): サイドバーせり出しに main が追従し、コンテンツ幅をせり出し幅分
@@ -505,6 +577,7 @@
      （幅は枠の11.5%が最大、最大 2.8rem。狭い画面では幅と高さ両方が縮む）
      #app-body 付きで readability.css の padding !important に勝つ */
   #app-body .app-sidebar .nav-item {
+    position: relative !important;
     flex-direction: column;
     justify-content: center !important;
     align-items: center;
@@ -516,11 +589,28 @@
     aspect-ratio: 1;
   }
 
-  /* 文字は隠す。ホバリングでも表示しない */
+  /* 文字は隠す。ホバリングでも表示しない。
+     バッチはタイルの右上角に出す（icons-only のバッヂ rule と同一寸法）。
+     count 0（hidden）は出さない。pointer-events:none でタイルのクリックを奪わない。 */
   .app-sidebar .nav-label,
-  .app-sidebar .sidebar-version,
-  .app-sidebar .nav-badge {
+  .app-sidebar .sidebar-version {
     display: none !important;
+  }
+
+  #app-body .app-sidebar .nav-badge:not(.hidden) {
+    display: inline-flex !important;
+    position: absolute !important;
+    top: calc(1.5px * var(--size-scale, 1));
+    right: calc(2px * var(--size-scale, 1));
+    margin: 0 !important;
+    padding: calc(1px * var(--size-scale, 1)) calc(3.5px * var(--size-scale, 1)) !important;
+    font-size: calc(8.2px * var(--size-scale, 1)) !important;
+    line-height: 1.15 !important;
+    border-radius: 9999px;
+    max-width: calc(27px * var(--size-scale, 1));
+    overflow: hidden;
+    white-space: nowrap;
+    pointer-events: none;
   }
 
   .app-sidebar .nav-item svg {
@@ -544,18 +634,12 @@
   }
 }
 
-/* モバイル（≤640px）：ヘッダー右側のツールバーが折り返して横スクロールを起こさない。
-   天気ウィジェットはモバイルでは省略し、時計・通知・ユーザーメニューだけを 1 行目に置く。 */
+/* モバイル（≤640px）：ヘッダーは1行固定のまま header-layout.js が 天気 → 日時 → 更新履歴 を順に隠す。
+   折り返し（flex-wrap）と height:auto は使わない＝2行化とヘッダー枠からのはみ出しを防ぐ。
+   狭い幅での非表示は JS の px 実測で決める（幅が広がれば再表示される可逆制御）。 */
 @media (max-width: 640px) {
   .app-header {
-    height: auto;
-    min-height: 4rem;
-    padding-top: 0.4rem;
-    padding-bottom: 0.4rem;
-    flex-wrap: wrap;
-    row-gap: 0.35rem;
+    overflow: hidden;
   }
-  #weather-widget-btn { display: none; }
-  .header-widget--static { font-size: 0.88rem; }
 }
 

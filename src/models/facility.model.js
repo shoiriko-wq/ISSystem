@@ -35,13 +35,42 @@ function normalizeDate(raw) {
   return match ? `${match[1]}-${match[2]}-${match[3]}` : null;
 }
 
-/** 施設・備品カテゴリの定義 (resources.category に格納する英大文字キー) */
-export const FACILITY_CATEGORIES = ['ROOM', 'GYM', 'OUTDOOR', 'EQUIPMENT', 'VEHICLE', 'SPECIAL'];
+/**
+ * 施設カテゴリマスタ (facility_categories) の既定行。
+ * code は resources.category に格納される英大文字キー。システム管理者 (ADMIN) が追加・削除し、
+ * 全教職員が施設タブのカテゴリタブとして閲覧する (name は表示名)
+ */
+export const DEFAULT_FACILITY_CATEGORIES = [
+  { code: 'ROOM', name: '教室', icon: 'building-2', sort_order: 1 },
+  { code: 'GYM', name: '体育館', icon: 'dumbbell', sort_order: 2 },
+  { code: 'HALL', name: 'ホール', icon: 'users', sort_order: 3 },
+  { code: 'MEETING', name: '会議室', icon: 'presentation', sort_order: 4 },
+  { code: 'LAB', name: '工作室・ラボ', icon: 'flask-conical', sort_order: 5 },
+  { code: 'SPECIAL', name: '特別教室', icon: 'microscope', sort_order: 6 },
+  { code: 'OUTDOOR', name: '屋外', icon: 'tree-pine', sort_order: 7 },
+  { code: 'EQUIPMENT', name: '備品', icon: 'cube', sort_order: 8 },
+  { code: 'VEHICLE', name: '車両', icon: 'bus', sort_order: 9 },
+  { code: 'OTHER', name: 'その他', icon: 'square', sort_order: 10 },
+];
 
-/** カテゴリ表記を大文字キーへ正規化 (未定義カテゴリは ROOM に丸める) */
+export const FACILITY_CATEGORIES = DEFAULT_FACILITY_CATEGORIES.map((c) => c.code);
+
+/**
+ * カテゴリ表記を大文字キーへ正規化。
+ * 正規化はキー形式 (英大文字で始まり英数字・アンダースコア) だけを見る。
+ * カテゴリとして登録されているかは facility_categories 側で検証する (service が 400 を返す)
+ */
 function normalizeCategory(raw) {
   const key = String(raw || '').trim().toUpperCase();
-  return FACILITY_CATEGORIES.includes(key) ? key : 'ROOM';
+  if (FACILITY_CATEGORIES.includes(key)) return key;
+  if (/^[A-Z][A-Z0-9_]*$/.test(key)) return key;
+  return 'OTHER';
+}
+
+/** 表示名からカテゴリ code を導く (ASCII のみ)。取れない場合は null */
+function slugCategoryCode(name) {
+  const code = String(name || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+  return /^[A-Z][A-Z0-9]*$/.test(code) ? code : null;
 }
 
 function dateOfRange(startTime) {
@@ -208,6 +237,116 @@ export const facilityModel = {
     };
   },
 
+  // ================= 施設カテゴリマスタ (facility_categories) =================
+
+  /**
+   * カテゴリマスタ一覧。facility_count は resources の施設数 (全施設)。
+   * resources に残る未登録 code (旧データ) は registered:false で末尾に並べる (カテゴリタブから消えない)
+   */
+  async listFacilityCategories() {
+    const master = await query(
+      `SELECT c.id, c.code, c.name, c.icon, c.sort_order,
+              (SELECT COUNT(*) FROM resources r WHERE r.category = c.code)::int AS facility_count
+       FROM facility_categories c
+       ORDER BY c.sort_order, c.code`
+    );
+    const rows = (master.rows || []).map((r) => ({
+      id: r.id,
+      code: r.code,
+      name: r.name,
+      icon: r.icon,
+      sort_order: Number(r.sort_order) || 0,
+      facility_count: Number(r.facility_count) || 0,
+      registered: true,
+    }));
+
+    const known = new Set(rows.map((r) => r.code));
+    const leftovers = await query(
+      `SELECT r.category AS code, COUNT(r.id)::int AS facility_count
+       FROM resources r
+       GROUP BY r.category`
+    );
+    for (const r of leftovers.rows || []) {
+      const code = String(r.code || '').trim().toUpperCase();
+      if (!code || known.has(code)) continue;
+      rows.push({
+        id: null,
+        code,
+        name: code,
+        icon: 'square',
+        sort_order: 900 + rows.length,
+        facility_count: Number(r.facility_count) || 0,
+        registered: false,
+      });
+    }
+    return rows;
+  },
+
+  /** カテゴリ code がマスタへ登録されているか */
+  async isFacilityCategoryRegistered(code) {
+    const key = String(code || '').trim().toUpperCase();
+    if (!key) return false;
+    const res = await query('SELECT code FROM facility_categories WHERE lower(code) = lower($1)', [key]);
+    return Boolean(res.rows[0]);
+  },
+
+  /** そのカテゴリに施設が残っている件数 (削除ガード用) */
+  async countFacilitiesInCategory(code) {
+    const key = String(code || '').trim().toUpperCase();
+    const res = await query('SELECT COUNT(*)::int AS n FROM resources WHERE category = $1', [key]);
+    return Number(res.rows[0]?.n) || 0;
+  },
+
+  /**
+   * 表示名からカテゴリ code を導く。ASCII 英数字に落ちない日本語名は CAT_n
+   * (n は CAT_シリーズの既存最大番号+1) へ采番する
+   */
+  async nextCategoryCode(name) {
+    const slug = slugCategoryCode(name);
+    if (slug && !(await this.isFacilityCategoryRegistered(slug))) return slug;
+
+    const maxRes = await query(
+      `SELECT MAX(CAST(substring(code FROM 5) AS INTEGER)) AS max_n
+       FROM facility_categories WHERE code ~ '^CAT_[0-9]+$'`
+    );
+    const base = Number(maxRes.rows[0]?.max_n) || 0;
+    for (let i = base + 1; i < base + 200; i += 1) {
+      const candidate = `CAT_${i}`;
+      if (!(await this.isFacilityCategoryRegistered(candidate))) return candidate;
+    }
+    return `CAT_${base + 200}`;
+  },
+
+  /** カテゴリの追加 (ADMIN)。code は slug/採番済み大文字キー */
+  async createFacilityCategory({ name, code, icon = 'square', sort_order = null } = {}) {
+    const cleanName = String(name || '').trim();
+    const codeKey = String(code || '').trim().toUpperCase();
+    const order =
+      sort_order !== null && sort_order !== undefined
+        ? Number(sort_order)
+        : Number(
+            (await query('SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM facility_categories')).rows[0]
+              .next
+          );
+    const res = await query(
+      `INSERT INTO facility_categories (code, name, icon, sort_order)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, code, name, icon, sort_order`,
+      [codeKey, cleanName, icon, order]
+    );
+    return res.rows[0] || null;
+  },
+
+  /** カテゴリの削除 (ADMIN)。施設が残る削除は service 側で 409 ガードする */
+  async deleteFacilityCategory(code) {
+    const key = String(code || '').trim().toUpperCase();
+    const res = await query(
+      'DELETE FROM facility_categories WHERE lower(code) = lower($1) RETURNING id, code, name',
+      [key]
+    );
+    return res.rows[0] || null;
+  },
+
   // ================= 予約 (reservations) =================
 
   /**
@@ -330,8 +469,9 @@ export const facilityModel = {
    * 1ヶ月分の日別予約件数（施設予約ミニカレンダーの「●」打点用）
    * 指定日を含む月（JST）の全日付をキーに、有効予約の件数を並べる（キャンセルは数えない）
    * @param {string} date - 当月内の任意日 YYYY-MM-DD
+   * @param {string|null} category 施設カテゴリキー (ROOM 等)。指定時はそのカテゴリの施設の予約だけ数える
    */
-  async getMonthCounts(date) {
+  async getMonthCounts(date, category = null) {
     const anchor = normalizeDate(date) || todayJst();
     const y = Number(anchor.slice(0, 4));
     const m = Number(anchor.slice(5, 7));
@@ -340,14 +480,20 @@ export const facilityModel = {
     const start = `${y}-${mm}-01`;
     const end = `${y}-${mm}-${String(lastDay).padStart(2, '0')}`;
 
+    const cat = String(category || '').trim().toUpperCase();
+    const params = [start, end];
+    // カテゴリ指定時は resources と JOIN してそのカテゴリの施設だけを数える
+    const catSql = cat ? ' AND res.category = $3' : '';
+    if (cat) params.push(cat);
     const res = await query(
-      `SELECT target_date AS day, COUNT(*) AS n
-       FROM reservations
-       WHERE target_date >= $1 AND target_date <= $2
-         AND COALESCE(is_cancelled, 0) = 0
-       GROUP BY target_date
-       ORDER BY target_date`,
-      [start, end]
+      `SELECT r.target_date AS day, COUNT(*) AS n
+       FROM reservations r
+       ${cat ? 'JOIN resources res ON res.id = r.resource_id' : ''}
+       WHERE r.target_date >= $1 AND r.target_date <= $2
+         AND COALESCE(r.is_cancelled, 0) = 0${catSql}
+       GROUP BY r.target_date
+       ORDER BY r.target_date`,
+      params
     );
 
     const counts = {};
@@ -626,6 +772,13 @@ export const touchEditingLock = (...args) => facilityModel.touchEditingLock(...a
 export const releaseEditingLock = (...args) => facilityModel.releaseEditingLock(...args);
 export const updateCells = (...args) => facilityModel.updateCells(...args);
 export const getCells = (...args) => facilityModel.getCells(...args);
+
+export const listFacilityCategories = (...args) => facilityModel.listFacilityCategories(...args);
+export const isFacilityCategoryRegistered = (...args) => facilityModel.isFacilityCategoryRegistered(...args);
+export const countFacilitiesInCategory = (...args) => facilityModel.countFacilitiesInCategory(...args);
+export const nextCategoryCode = (...args) => facilityModel.nextCategoryCode(...args);
+export const createFacilityCategory = (...args) => facilityModel.createFacilityCategory(...args);
+export const deleteFacilityCategory = (...args) => facilityModel.deleteFacilityCategory(...args);
 
 export default facilityModel;
 

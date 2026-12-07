@@ -166,6 +166,9 @@ const config = {
     displayName: process.env.MAIL_DISPLAY_NAME || '',
     // 接続テスト・送受信のタイムアウト (既定 12 秒)
     timeoutMs: toInt(process.env.MAIL_TIMEOUT_MS, 12000),
+    // IMAP フォルダ一覧 (LIST "" "*") キャッシュの寿命。下書き・ごみ箱・送信済みの実名解決用 (アカウント保存/削除で失効)
+    folderTtlMs: toInt(process.env.MAIL_FOLDER_TTL_MS, 900000),   // 成功時 15分
+    folderFailTtlMs: toInt(process.env.MAIL_FOLDER_FAIL_TTL_MS, 30000), // 到達不能時 30秒 (毎分再接続しない)
     // 到達不能サーバーへ毎分再接続しないための連続失敗上限（受信成功でリセット）
     pollMaxFailures: toInt(process.env.MAIL_POLL_MAX_FAILURES, 5),
     // アクティブ（接続中）ユーザのみ常時 IMAP IDLE で監視する (2026/11/13)

@@ -1,9 +1,9 @@
 /**
  * 職員室向け簡易承認カード UI 検証（実ブラウザ2端末・Socket 追従・チャット惰性作成）
  *
- * 検証項目（58項目）:
+ * 検証項目（67項目）:
  *  0. メイン部のタイトルバー（h2「簡易承認カード」＋件数、「カードを作る」はバーの右端。メールのバーと同一の背景・枠・角丸・文字寸法を px で実測。旧決裁申請 UI は撤廃済み）
- *  1. 一覧描画（種別バッヂ・タイトル14px太字・回答数 x/y・行高35px・幅95%・行クリックのリング3px・未回答マーカ）
+ *  1. 一覧描画（種別バッヂ・タイトル14px太字・下段3列（起案者・回答数・期限）の x 揃え・行高60px・幅100%＝タイトルバーと同一幅・行クリックのリング3px・左帯4pxの起案者色分け（自分の起案=info青＋info-soft、他人=border-main）・状態バッヂ（要返答=黄・完了=緑・処理済み=淡色））
  *  2. 作成モーダルの7条件（種類・タイトル・内容・選択肢・全員に送る・送信対象名簿・作成ボタン）
  *  3. 送信対象の個別チェック（実マウスクリックで押下でき、押下は保持される。個別だけのカードは選んだ N 名だけ＝DB の target 行と一覧行 0/N、選ばれた者だけ MY_PENDING に出り API 行は can_respond、起案者は MY_PENDING に出ない）
  *  3b. 3ページ同時（各ページの state は各自のログインユーザー。共有 localStorage の最終トークンに流されない）
@@ -53,6 +53,18 @@ const check = (name, ok, detail) => {
   console.log('  ' + (ok ? 'PASS' : 'FAIL') + ' - ' + name + suffix);
   if (!ok) failures.push(name);
 };
+
+/** 実測色（`rgb(...)` と Tailwind v4 の `color(srgb r g b)`）を rgb 3組へ正規化する */
+const rgbOf = (s) => {
+  if (!s) return null;
+  const sm = s.match(/color\(srgb\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\)/);
+  if (sm) return [Math.round(sm[1] * 255), Math.round(sm[2] * 255), Math.round(sm[3] * 255)];
+  const rm = s.match(/rgb\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)\s*\)/);
+  if (rm) return [Math.round(rm[1]), Math.round(rm[2]), Math.round(rm[3])];
+  return null;
+};
+/** 2色の最大チャンネル差（6以下＝同一系の淡色。oklch 系と hex の丸め差を吸収する） */
+const rgbDist = (a, b) => (a && b ? Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2])) : 999);
 
 /** CA を渡す API 呼び出し（自己署名チェーンを弾かない） */
 function api(pathname, opts) {
@@ -457,7 +469,7 @@ check(
 );
 
 const rowA = await rowFor(CREATOR, TITLE);
-check('起案者も対象に自動加入するので自分の起案行は未回答マーカ＋回答数0', rowA && rowA.includes('未回答') && /\b0\//.test(rowA), rowA);
+check('起案者も対象に自動加入するので自分の起案行は「要返答」バッヂ＋回答数0', rowA && rowA.includes('要返答') && /\b0\//.test(rowA), rowA);
 
 const css = await CREATOR.evaluate(() => {
   const el = document.querySelector('#cards-list [data-card-title]');
@@ -469,7 +481,7 @@ const css = await CREATOR.evaluate(() => {
   };
 });
 check('タイトルは14px・太字（700以上）', css.fontSize === '14px' && Number(css.weight) >= 700, css);
-check('カード行の高さは44px以下', css.rowH <= 44, css);
+check('カード行の高さは60px（2段分の高さ）', css.rowH === 60, css);
 
 // ---- 2. カード行クリックのリング（3px）と行の寸法（高35px・幅95%）----
 const rowSel = '#cards-list [role="button"]';
@@ -506,11 +518,94 @@ check(
   ringCss
 );
 check(
-  'カード行は列幅の95%（余白5%）、高さは35px、クリックで詳細モーダルが開く',
-  ringCss.widthRatio === 95 && ringCss.rowH === 35 && ringCss.detailOpen,
+  'カード行はタイトルバーと同一幅（列幅100%）、高さは60px、クリックで詳細モーダルが開く',
+  ringCss.widthRatio === 100 && ringCss.rowH === 60 && ringCss.detailOpen,
   ringCss
 );
 await CREATOR.evaluate(() => document.querySelector('#card-detail-modal .modal-close').click());
+await sleep(500);
+
+// ---- 2b. 起案者色分け・2段寸法・状態バッヂ（要返答）を実測する（下段3列の縦揃えは RESP 側の3行で後に実測）----
+const layout = await CREATOR.evaluate(() => {
+  const rows = Array.from(document.querySelectorAll('#cards-list [role="button"]'));
+  const own = document.querySelector('#cards-list [role="button"][data-own="1"]');
+  const bar = document.querySelector('#cards-section > div.bg-surface-strong');
+  const g = (el) => (el ? getComputedStyle(el) : null);
+  const csOwn = g(own);
+  const row0 = rows[0];
+  // テーマ変数を resolved color に展開した基準色（Tailwind の後読み順に依存しない実測基準）
+  const ref = (prop, v) => {
+    const d = document.createElement('div');
+    d.style.display = 'none';
+    d.style[prop] = 'var(' + v + ')';
+    document.body.appendChild(d);
+    const out = getComputedStyle(d)[prop];
+    d.remove();
+    return out;
+  };
+  const statusStyle = rows.map((r) => {
+    const st = r.querySelector('.card-status');
+    const cs = getComputedStyle(st);
+    return {
+      text: st.textContent.replace(/\s+/g, ' ').trim(),
+      bg: cs.backgroundColor,
+      color: cs.color,
+      h: Math.round(st.getBoundingClientRect().height * 100) / 100,
+      radius: cs.borderTopLeftRadius,
+    };
+  });
+  return {
+    rows: rows.length,
+    rowW: Math.round(row0.getBoundingClientRect().width),
+    barW: Math.round(bar.getBoundingClientRect().width),
+    ownBorder: csOwn.borderLeftWidth + ' ' + csOwn.borderLeftColor,
+    ownTop: csOwn.borderTopWidth + ' ' + csOwn.borderTopStyle + ' ' + csOwn.borderTopLeftRadius,
+    ownBg: csOwn.backgroundColor,
+    status: rows.map((r) => (r.querySelector('.card-status') || {}).textContent.replace(/\s+/g, ' ').trim()),
+    statusStyle,
+    typeBg: rows.map((r) => getComputedStyle(r.querySelector('span.badge:not(.card-status)')).backgroundColor),
+    expInfoBand: ref('borderLeftColor', '--info'),
+    expInfoBg: ref('backgroundColor', '--info-soft'),
+    expBorderMain: ref('borderLeftColor', '--border-main'),
+    expWarnBg: ref('backgroundColor', '--warning-soft'),
+    expWarnText: ref('color', '--text-warning-strong'),
+    expSuccBg: ref('backgroundColor', '--success-soft'),
+    expSuccText: ref('color', '--text-success-strong'),
+    expMutedBg: ref('backgroundColor', '--bg-surface-strong'),
+    expMutedText: ref('color', '--text-muted'),
+    expAccentBg: ref('backgroundColor', '--accent-soft'),
+    upperH: Math.round(row0.querySelector('div:nth-child(1)').getBoundingClientRect().height),
+    metaH: Math.round(row0.querySelector('.card-meta').getBoundingClientRect().height),
+    titleSize: g(row0.querySelector('[data-card-title]')).fontSize,
+    metaSize: g(row0.querySelector('.card-meta')).fontSize,
+  };
+});
+check('カード幅はタイトルバー（ヘッダー）と同一幅（±2px）', Math.abs(layout.barW - layout.rowW) <= 2, { barW: layout.barW, rowW: layout.rowW });
+check(
+  '自分の起案行は info 青の左帯4px＋info-soft 系の淡色背景（#e0e9fc＝info-soft と最大チャンネル差6以下、他人行の白と違う）。カード枠は 2px 実線・角丸 13.125px。上段26px（種別バッヂ高）＋下段13pxの2段・タイトル14px・下段10.5px',
+  layout.ownBorder === '4px ' + layout.expInfoBand &&
+    rgbDist(rgbOf(layout.ownBg), rgbOf(layout.expInfoBg)) <= 6 &&
+    rgbOf(layout.ownBg)[2] > rgbOf(layout.ownBg)[0] &&
+    layout.ownBg !== 'rgb(255, 255, 255)' &&
+    layout.ownTop === '2px solid 13.125px' &&
+    layout.upperH === 26 &&
+    layout.metaH === 13 &&
+    layout.titleSize === '14px' &&
+    layout.metaSize === '10.5px',
+  { ownBorder: layout.ownBorder, expInfoBand: layout.expInfoBand, ownBg: layout.ownBg, expInfoBg: layout.expInfoBg, ownBgRgb: rgbOf(layout.ownBg), expInfoBgRgb: rgbOf(layout.expInfoBg), dist: rgbDist(rgbOf(layout.ownBg), rgbOf(layout.expInfoBg)), ownTop: layout.ownTop, upperH: layout.upperH, metaH: layout.metaH, titleSize: layout.titleSize, metaSize: layout.metaSize }
+);
+check(
+  '自分が未回答のカード行は「要返答」バッヂ（黄＝warning-soft と text-warning-strong）が上段右に出る',
+  layout.status.filter((s) => s === '要返答').length >= 1 &&
+    layout.statusStyle.some((s) => s.text === '要返答' && s.bg === layout.expWarnBg && s.color === layout.expWarnText),
+  { rows: layout.rows, status: layout.status, statusStyle: layout.statusStyle, expWarnBg: layout.expWarnBg, expWarnText: layout.expWarnText }
+);
+check(
+  '種別バッヂの背景はプロジェクトのテーマパレット（承認=warning 黄・アンケート=success 緑・情報=info 淡青・出欠=accent 淡紫）で Tailwind の固定色ではない',
+  layout.typeBg.length >= 1 &&
+    layout.typeBg.every((b) => [layout.expWarnBg, layout.expSuccBg, layout.expInfoBg, layout.expAccentBg].includes(b)),
+  { typeBg: layout.typeBg, palette: [layout.expWarnBg, layout.expSuccBg, layout.expInfoBg, layout.expAccentBg] }
+);
 
 // ---- 3. 作成モーダルの7条件（種類・タイトル・内容・選択肢・全員に送る・送信対象名簿・作成ボタン）----
 await CREATOR.evaluate(() => document.getElementById('card-create-btn').click());
@@ -856,6 +951,34 @@ check(
   { barDism, dismissText: dDism2.dismissText, rows: fDism.rows }
 );
 
+// 「処理済み」行の上段右バッヂは淡色（bg-surface-strong と text-muted＝中立の消えた色）
+const dismBadge = await RESP.evaluate((t) => {
+  const row = Array.from(document.querySelectorAll('#cards-list [role="button"]')).find((r) => r.textContent.includes(t));
+  const st = row && row.querySelector('.card-status');
+  const cs = st && getComputedStyle(st);
+  const ref = (prop, v) => {
+    const d = document.createElement('div');
+    d.style.display = 'none';
+    d.style[prop] = 'var(' + v + ')';
+    document.body.appendChild(d);
+    const out = getComputedStyle(d)[prop];
+    d.remove();
+    return out;
+  };
+  return {
+    text: st ? st.textContent.replace(/\s+/g, ' ').trim() : '',
+    bg: cs ? cs.backgroundColor : '',
+    color: cs ? cs.color : '',
+    expMutedBg: ref('backgroundColor', '--bg-surface-strong'),
+    expMutedText: ref('color', '--text-muted'),
+  };
+}, DISM);
+check(
+  '処理済み（復元表示）行の上段右は淡色「処理済み」バッヂ（bg-surface-strong と text-muted）',
+  dismBadge.text === '処理済み' && dismBadge.bg === dismBadge.expMutedBg && dismBadge.color === dismBadge.expMutedText,
+  dismBadge
+);
+
 // 13d. 「処理済みから戻す」で行が自分の一覧へ戻り、件数バーも処理済み前へ戻る
 await clearToasts(RESP);
 await clickDismiss(RESP);
@@ -870,6 +993,129 @@ check(
     barBack === `全${snapBack.count}件 / 未回答${snapBack.pending}件` &&
     (await toastTexts(RESP))[0].includes('処理済みを取り消し、一覧へ戻しました'),
   { rows: fAllBack.rows, before: dismBefore.count, bar: barBack }
+);
+
+// ---- 13e. 他人の起案行の色分け・下段3列の縦揃え・状態バッヂ（RESP 側の3行で実測）----
+// 実測は RESP が承認タブを開いている状態で行う（タブ外の行は display:none で box が 0 になるため、box が実在ことを条件に含める）
+await openApprovalTab(RESP);
+await sleep(900);
+const layoutR = await RESP.evaluate(() => {
+  const rows = Array.from(document.querySelectorAll('#cards-list [role="button"]'));
+  const metaOf = (row) => {
+    const c = row.querySelector('.card-meta-creator').getBoundingClientRect();
+    const k = row.querySelector('.card-meta-count').getBoundingClientRect();
+    const d = row.querySelector('.card-meta-due').getBoundingClientRect();
+    return { cx: Math.round(c.x), kx: Math.round(k.x), dx: Math.round(d.x), cw: Math.round(c.width), kw: Math.round(k.width), dw: Math.round(d.width) };
+  };
+  const cs = getComputedStyle(document.querySelector('#cards-list [role="button"][data-own="0"]'));
+  const ref = (prop, v) => {
+    const d = document.createElement('div');
+    d.style.display = 'none';
+    d.style[prop] = 'var(' + v + ')';
+    document.body.appendChild(d);
+    const out = getComputedStyle(d)[prop];
+    d.remove();
+    return out;
+  };
+  return {
+    rows: rows.length,
+    metas: rows.map(metaOf),
+    otherBorder: cs.borderLeftWidth + ' ' + cs.borderLeftColor,
+    otherTop: cs.borderTopWidth + ' ' + cs.borderTopStyle + ' ' + cs.borderTopLeftRadius,
+    otherBg: cs.backgroundColor,
+    status: rows.map((r) => (r.querySelector('.card-status') || {}).textContent.replace(/\s+/g, ' ').trim()),
+    statusStyle: rows.map((r) => {
+      const st = r.querySelector('.card-status');
+      const s = getComputedStyle(st);
+      return { text: st.textContent.replace(/\s+/g, ' ').trim(), bg: s.backgroundColor, color: s.color };
+    }),
+    expBorderMain: ref('borderLeftColor', '--border-main'),
+    expWarnBg: ref('backgroundColor', '--warning-soft'),
+    expWarnText: ref('color', '--text-warning-strong'),
+    expSuccBg: ref('backgroundColor', '--success-soft'),
+    expSuccText: ref('color', '--text-success-strong'),
+    expMutedBg: ref('backgroundColor', '--bg-surface-strong'),
+    expMutedText: ref('color', '--text-muted'),
+    expInfoBg: ref('backgroundColor', '--info-soft'),
+    expAccentBg: ref('backgroundColor', '--accent-soft'),
+  };
+});
+check(
+  '他人の起案行（RESP が受領したカード）は border-main の中立帯4px。カード枠（2px 実線・角丸 13.125px）は自分の起案行と同一で、帯の色と背景は自分の起案行と違う',
+  layoutR.otherBorder === '4px ' + layoutR.expBorderMain &&
+    layoutR.otherTop === '2px solid 13.125px' &&
+    layoutR.otherBorder !== layout.ownBorder &&
+    layoutR.otherBg !== layout.ownBg,
+  { ownBorder: layout.ownBorder, ownBg: layout.ownBg, otherBorder: layoutR.otherBorder, otherBg: layoutR.otherBg, expBorderMain: layoutR.expBorderMain }
+);
+check(
+  '下段3列（起案者 92px・回答数 48px・期限 66px）は他人の3行以上で同じ x 位置に縦揃え（box が実在＝cx>10px）',
+  layoutR.metas.length >= 3 &&
+    layoutR.metas.every((m) => m.cx > 10 && m.cx === layoutR.metas[0].cx && m.kx === layoutR.metas[0].kx && m.dx === layoutR.metas[0].dx) &&
+    layoutR.metas.every((m) => m.cw === 92 && m.kw === 48 && m.dw === 66),
+  layoutR.metas
+);
+check(
+  'RESP の未回答行（個別選択カード）は「要返答」バッヂ（黄＝warning-soft と text-warning-strong）、回答済みの行は回答ラベル（承認）、他人の起案行のバッヂ色はプロジェクトのテーマパレット（黄・緑・淡青・淡紫）のどれか',
+  layoutR.status.includes('要返答') &&
+    layoutR.status.includes('承認') &&
+    layoutR.statusStyle.some((s) => s.text === '要返答' && s.bg === layoutR.expWarnBg && s.color === layoutR.expWarnText) &&
+    layoutR.statusStyle.every((s) => [layoutR.expWarnBg, layoutR.expSuccBg, layoutR.expInfoBg, layoutR.expAccentBg, layoutR.expMutedBg].includes(s.bg)),
+  { status: layoutR.status, statusStyle: layoutR.statusStyle, expWarnBg: layoutR.expWarnBg, palette: [layoutR.expWarnBg, layoutR.expSuccBg, layoutR.expInfoBg, layoutR.expAccentBg, layoutR.expMutedBg] }
+);
+
+// ---- 13f. 「完了」バッヂ（全対象が回答すると緑の完了バッヂへ変わる）----
+const DONE = 'UI検証完了 ' + ts;
+const beforeDone = await snap(CREATOR);
+await createCard(CREATOR, { type: 'APPROVAL', title: DONE, body: '完了バッヂの検証', picks: true, allowedIds: pickedIds });
+const afterDone = await snap(CREATOR);
+const doneId = afterDone.rows.find((id) => !beforeDone.rows.includes(id));
+const staffOf = async (id) => (await users.db.query('SELECT staff_code FROM users WHERE id = $1', [id])).rows[0].staff_code;
+const toks = [];
+for (const pid of pickedIds) {
+  const ctx = await browser.createBrowserContext();
+  const p = await login(browser, await staffOf(pid), ctx);
+  toks.push(await tokenOf(p));
+  await p.close();
+  await ctx.close();
+}
+const rDone0 = await api('/api/approvals/cards/' + doneId + '/respond', { method: 'POST', body: { choice: 'APPROVE' }, token: toks[0] });
+const rDone1 = await api('/api/approvals/cards/' + doneId + '/respond', { method: 'POST', body: { choice: 'APPROVE' }, token: toks[1] });
+await sleep(1400);
+const rowDone = await rowFor(CREATOR, DONE);
+const doneStatus = await CREATOR.evaluate((t) => {
+  const row = Array.from(document.querySelectorAll('#cards-list [role="button"]')).find((r) => r.textContent.includes(t));
+  const st = row && row.querySelector('.card-status');
+  const cs = st && getComputedStyle(st);
+  const ref = (prop, v) => {
+    const d = document.createElement('div');
+    d.style.display = 'none';
+    d.style[prop] = 'var(' + v + ')';
+    document.body.appendChild(d);
+    const out = getComputedStyle(d)[prop];
+    d.remove();
+    return out;
+  };
+  return {
+    text: st ? st.textContent.replace(/\s+/g, ' ').trim() : '',
+    bg: cs ? cs.backgroundColor : '',
+    color: cs ? cs.color : '',
+    expSuccBg: ref('backgroundColor', '--success-soft'),
+    expSuccText: ref('color', '--text-success-strong'),
+    rowH: Math.round(row.getBoundingClientRect().height),
+  };
+}, DONE);
+check(
+  '全対象（2名）が回答したカードは行が 2/2 になり上段右が「完了」バッヂ（緑＝success-soft と text-success-strong）へ変わる（回答2件は 201、行高 60px）',
+  rDone0.status === 201 &&
+    rDone1.status === 201 &&
+    !!rowDone &&
+    rowDone.includes('2/2') &&
+    doneStatus.text === '完了' &&
+    doneStatus.bg === doneStatus.expSuccBg &&
+    doneStatus.color === doneStatus.expSuccText &&
+    doneStatus.rowH === 60,
+  { r0: rDone0.status, r1: rDone1.status, rowDone, doneStatus }
 );
 
 // ---- 14. Socket card:dismissed は本人のパーソナルルームだけに届く（他人の処理済みは届かない＝個人マーク）----

@@ -25,8 +25,14 @@
     </div>
   </div>
 
+  <!-- トーストコンテナ（index.html の #toast-container と同じ id。Tailwind CDN は読み込まないため
+       寸法・位置・重なりは components.css §7 の rule（fixed / right / bottom / z-index 60 /
+       flex column items-end / pointer-events none）だけで決まる。
+       モーダル（.modal-overlay z-50）より手前に出ることが検査の対象） -->
+  <div id="toast-container"></div>
+
   <script type="module">
-    import { initModalListeners, openModal, closeModal } from '/public/js/ui-helpers.js';
+    import { initModalListeners, openModal, closeModal, showToast } from '/public/js/ui-helpers.js';
 
     initModalListeners();
 
@@ -35,6 +41,12 @@
       open: (id) => openModal(id),
       close: (id) => closeModal(id),
       isOpen: (id) => !document.getElementById(id).classList.contains('hidden'),
+      // アプリ本体の showToast を使う（アクションあり＝クリックで消える／アクションなし＝素通し）
+      addToast: (text = 'テストトースト', action = true) => {
+        const t = showToast(text, 'error', action ? () => t.remove() : null);
+        t.id = 'test-toast';
+        return t;
+      },
       // 初期化後に注入されるモーダル（チャット・施設・スケジュール等の動的生成を模擬）
       addDynamic: () => {
         const d = document.createElement('div');

@@ -1,5 +1,5 @@
 /**
- * モーダル「背景クリックで閉じる」挙動の回帰テスト（実ブラウザ検証）
+ * モーダル「背景クリックで閉じる」挙動とトースト重順の回帰テスト（実ブラウザ検証）
  *
  * 検証ルール（全モーダル共通・ui-helpers.js の initModalListeners）:
  *  1. モーダル内でマウスを押し開始し、背景で離す → 閉じない（テキスト選択ドラッグ等のストレス回避）
@@ -8,6 +8,11 @@
  *  4. .modal-close ボタン（右上 X / フッター「閉じる」）を押して離す → 閉じる
  *  5. 動的生成モーダルでも 1〜4 が同じく効く
  *  6. ESC キーで最前面のモーダルが閉じる
+ *  7. トースト（#toast-container z-index 60）はモーダル（.modal-overlay z-index 50）より手前に描画される
+ *     （モーダル操作中のエラートーストが見える）。コンテナは pointer-events:none。トーストはアクション
+ *     （onClick）を持つものだけ pointer-events:auto でクリックを受け取り、アクションなしの通知は
+ *     pointer-events:none で素通しする（トースト上の実クリックはモーダルの背景クリックになる）。
+ *     トーストはアプリ本体の showToast（fixture が import）で生成する。
  *
  * 必要環境: puppeteer-core（devDependencies）と Chrome/Chromium バイナリ。
  * 実行: node scripts/test-modal-close.mjs   （CHROME_PATH でバイナリ指定可）
@@ -126,6 +131,76 @@ check('dynamic modal: press+release on backdrop -> closes', !(await isOpen('dyn-
 await open('test-modal');
 await page.keyboard.press('Escape');
 check('Escape closes topmost modal', !(await isOpen('test-modal')));
+
+// ---- 8〜12. トースト（#toast-container z-60）はモーダル（z-50）より手前。
+// アクションありトーストだけクリックを受け取り、アクションなしトーストは素通しする ----
+await open('test-modal');
+const toastInfo = await page.evaluate(({ taX, taY }) => {
+  const c = document.getElementById('toast-container');
+  const tAction = window.TestApi.addToast('アクションあり：テストトースト', true);
+  const tPlain = window.TestApi.addToast('アクションなし：エラートースト', false);
+  const cs = getComputedStyle(c);
+  const os = getComputedStyle(document.getElementById('test-modal'));
+  const boxOf = (t) => {
+    const r = t.getBoundingClientRect();
+    return { cx: r.x + r.width / 2, cy: r.y + r.height / 2, w: Math.round(r.width), h: Math.round(r.height),
+      top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+  };
+  const ra = boxOf(tAction);
+  const rp = boxOf(tPlain);
+  const hitAction = document.elementFromPoint(ra.cx, ra.cy);
+  const hitPlain = document.elementFromPoint(rp.cx, rp.cy);
+  const hitTa = document.elementFromPoint(taX, taY);
+  const vis = (r) => r.w > 0 && r.h > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth;
+  return {
+    toastZ: parseInt(cs.zIndex, 10),
+    overlayZ: parseInt(os.zIndex, 10),
+    containerPos: cs.position,
+    containerPE: cs.pointerEvents,
+    actionPE: getComputedStyle(tAction).pointerEvents,
+    plainPE: getComputedStyle(tPlain).pointerEvents,
+    ra, rp,
+    actionVisible: vis(ra),
+    plainVisible: vis(rp),
+    hitActionIsToast: !!hitAction?.closest('#toast-container .toast'),
+    hitPlainId: hitPlain ? (hitPlain.id || hitPlain.tagName) : null,
+    hitTaId: hitTa ? hitTa.id : null
+  };
+}, { taX: ta.cx, taY: ta.cy });
+
+check('トーストコンテナ z-60 > モーダル z-50（コンテナ fixed・コンテナ pointer-events none・アクションありトースト auto・アクションなしトースト none）',
+  toastInfo.toastZ === 60 && toastInfo.overlayZ === 50 && toastInfo.containerPos === 'fixed'
+  && toastInfo.containerPE === 'none' && toastInfo.actionPE === 'auto' && toastInfo.plainPE === 'none', toastInfo);
+
+check('モーダル操作中にアクションありトーストは前面に描画され、その中心の elementFromPoint はトースト自身',
+  toastInfo.actionVisible && toastInfo.hitActionIsToast, toastInfo);
+
+check('アクションなしトーストはクリックを吸わない（中心の elementFromPoint はトースト下＝モーダル背景。モーダル中の textarea 中心は textarea）',
+  toastInfo.plainVisible && toastInfo.plainPE === 'none' && toastInfo.hitPlainId === 'test-modal'
+  && toastInfo.hitTaId === 'ta', toastInfo);
+
+// ---- 11. アクションありトーストの実クリックはトーストへ届く（モーダルは開いたまま） ----
+await press(toastInfo.ra.cx, toastInfo.ra.cy);
+await release(toastInfo.ra.cx, toastInfo.ra.cy);
+await new Promise((r) => setTimeout(r, 200));
+const afterActionClick = await page.evaluate(() => ({
+  actionToastGone: ![...document.querySelectorAll('#toast-container .toast')].some((t) => t.textContent.includes('アクションあり')),
+  plainToastLeft: [...document.querySelectorAll('#toast-container .toast')].some((t) => t.textContent.includes('アクションなし')),
+  modalOpen: !document.getElementById('test-modal').classList.contains('hidden')
+}));
+check('モーダル操作中にアクションありトーストを実クリックできる（クリックで消え、モーダルは開いたまま）',
+  afterActionClick.actionToastGone && afterActionClick.plainToastLeft && afterActionClick.modalOpen, afterActionClick);
+
+// ---- 12. アクションなしトーストの上の実クリックは背景クリックとして効く（素通し） ----
+await press(toastInfo.rp.cx, toastInfo.rp.cy);
+await release(toastInfo.rp.cx, toastInfo.rp.cy);
+await new Promise((r) => setTimeout(r, 200));
+const afterPlainClick = await page.evaluate(() => ({
+  modalClosed: document.getElementById('test-modal').classList.contains('hidden'),
+  plainToastLeft: [...document.querySelectorAll('#toast-container .toast')].some((t) => t.textContent.includes('アクションなし'))
+}));
+check('アクションなしトーストの上の実クリックはトーストを素通ししてモーダル背景クリックになる（モーダルは閉じ、トーストは残る）',
+  afterPlainClick.modalClosed && afterPlainClick.plainToastLeft, afterPlainClick);
 
 await browser.close();
 server.close();

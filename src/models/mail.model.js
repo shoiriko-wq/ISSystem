@@ -60,9 +60,18 @@ function decryptPassword(payload) {
   }
 }
 
+/** 保存済みパスワードの有無 (平文は返さない)。
+ *  復号不能・空文字・旧実装が空値を暗号化した 'null' は「未設定」とみなす。
+ *  UI の「設定済み」判定と、パスワード未入力の保存時の继续使用判定にだけ使う。 */
+function hasStoredPassword(payload) {
+  const plain = decryptPassword(payload);
+  return !!plain && plain.trim() !== '' && plain !== 'null';
+}
+
 export const mailModel = {
   encryptPassword,
   decryptPassword,
+  hasStoredPassword,
 
   /** ユーザーのメール接続設定 (1件目 = 主アカウント。無ければ null) */
   async getAccount(userId) {
@@ -87,6 +96,15 @@ export const mailModel = {
     const res = await query(
       'SELECT * FROM mail_accounts WHERE id = ? AND user_id = ?',
       [String(accountId), String(userId)]
+    );
+    return res.rows[0] || null;
+  },
+
+  /** 同一ユーザー・同一アドレス (小文字比較) の接続設定。id 未指定の保存で保存済みパスワード继续使用する際に引く */
+  async getAccountByEmail(userId, emailAddress) {
+    const res = await query(
+      'SELECT * FROM mail_accounts WHERE user_id = ? AND lower(email_address) = lower(?)',
+      [String(userId), String(emailAddress)]
     );
     return res.rows[0] || null;
   },

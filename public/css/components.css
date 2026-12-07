@@ -39,14 +39,67 @@
   outline-offset: 2px;
 }
 
-/* カード一覧行は高 35px・幅 95%（余白 5%）。中身は 1行の flex で垂直中央に揃える（第3条） */
+/* カード一覧行は高 60px・幅 100%（ヘッダーのタイトルバーと同一幅）。左帯 4px で起案者を色分けする:
+   自分の起案 = info 青の帯＋info-soft の淡色背景、他人の起案 = border-main の中立帯（禁则2 の「枠は全カード同一」は
+   枠線（2px 実線）と角丸（0.75rem）が同一であることを指す。左帯は塗り分け（第5条）で枠の太さを変えない）。
+   行内は 2 段（上段: 種別バッヂ→タイトル→状態バッヂ、下段: 起案者・回答数・期限）で縦揃え（第3条）。
+   下段の列幅は全カードで共通（起案者 92px・回答数 48px・期限 66px）＝同じ x 位置に揃う */
 #cards-list > [role="button"] {
-  height: 35px;
-  width: 95%;
+  height: 60px;
+  width: 100%;
   margin-inline: auto;
-  padding: 0.45rem 0.6rem;
+  padding: 0.4rem 0.7rem 0.4rem 0.55rem;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 4px;
+  border-left-width: 4px;
+}
+#cards-list [role="button"][data-own="1"] {
+  border-left-color: var(--info);
+  background-color: var(--info-soft);
+}
+#cards-list [role="button"][data-own="0"] {
+  border-left-color: var(--border-main);
+}
+#cards-list .card-meta-creator { width: 92px; }
+#cards-list .card-meta-count { width: 48px; text-align: right; }
+#cards-list .card-meta-due { width: 66px; text-align: right; }
+
+/* カード行の枠色は Tailwind の `.border`（`.border` と同一 specificity のユーティリティ）より後読みで勝つため、
+   id と2クラス分の specificity で決める。自分の起案行=info 青、他人の起案行=border-main 中立 */
+#cards-list .border.border-info { border-color: var(--info); }
+#cards-list .border.border-main { border-color: var(--border-main); }
+
+/* 状態バッヂ・種別バッヂの色はプロジェクト側の CSS で決める（`.badge` は Tailwind CDN のユーティリティより後読みで
+   勝つため、2クラス分の specificity で上書きする）。状態＝要返答=warning 黄・完了=success 緑・処理済みと回答済み未完了=淡色。
+   種別＝承認=warning 黄・確認=info 淡青・出欠=accent 淡紫・アンケート=success 緑。詳細モーダルの回答済み=accent 淡紫。
+   枠は全バッヂ同一（1px 実線・角丸 9999px）で色だけ塗り分ける（禁则2・禁则5） */
+.badge.badge-needresp {
+  background-color: var(--warning-soft);
+  color: var(--text-warning-strong);
+  border-color: var(--warning-border-soft);
+}
+.badge.badge-done {
+  background-color: var(--success-soft);
+  color: var(--text-success-strong);
+  border-color: var(--success-border-soft);
+}
+.badge.badge-info {
+  background-color: var(--info-soft);
+  color: var(--text-info-strong);
+  border-color: var(--info-border-soft);
+}
+.badge.badge-accent {
+  background-color: var(--accent-soft);
+  color: var(--text-accent);
+  border-color: var(--accent-border-soft);
+}
+.badge.badge-muted {
+  background-color: var(--bg-surface-strong);
+  color: var(--text-muted);
+  border-color: var(--border-divider);
 }
 
 
@@ -436,11 +489,28 @@
   animation: toastIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* トーストコンテナは画面右下（#toast-container は index.html の Tailwind クラス）。
+/* トーストコンテナの寸法と重なりをここで確定させる（#toast-container の Tailwind クラスは
+   index.html にあるが、CDN の JIT 生成待ちで読み込み順が揺れる（base.css §.hidden と同じ教訓）。
+   位置は画面右下（right / bottom 1rem = Tailwind の right-4 bottom-4）。
    左下は収納サイドバーのせり出し（z-30）やチャット左カラムのフッター（目のマーク等）を
    覆って実クリックをトーストに奪うため、右下に置く。
-   z-40 = モーダル（z-50）の下、収納サイドバー（z-30）と画面下バー（z-40）の上。
-   767px 以下では画面下バー（高さ 3.9rem）を覆わないよう、下余白をバー分だけ上げる。 */
+   z-index 60 = モーダル（.modal-overlay z-50）より手前。モーダル操作中のエラートーストが見える。
+   収納サイドバーのせり出し（z-30）、画面下バー（z-40）、施設タイムラインの sticky ヘッダー（z-50）
+   より上。コンテナは pointer-events:none（トーストがモーダルを覆ってクリックを奪わない）、
+   .toast 本体は pointer-events:auto（トースト自体はクリックできる）。
+   767px 以下では画面下バー（高さ 3.9rem）を覆わないよう、下余白をバー分だけ上げる。
+   検証: npm run test:ui:toast-modal（実アプリのモーダル＋エラートースト）と npm run test:ui:modal。 */
+#toast-container {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 60 !important;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+  pointer-events: none;
+}
 @media (max-width: 767px) {
   #toast-container {
     bottom: 4.4rem !important;
@@ -648,6 +718,68 @@
 #view-mail #mail-account-tabs .mail-tab-btn:last-child {
   border-right: none;
   margin-left: auto;
+}
+/* ボックスタブはコンテナ幅を等分して埋める（末尾のごみ箱タブの右横が枠の右端の線に付き、右横の線が出ない隙間が残らない） */
+#view-mail #mail-box-tabs .mail-tab-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: center;
+}
+
+/* ===== メール設定モーダルの「設定するアカウント」選択 chips =====
+   モーダルは #modal-container（body 直下）に置かれるため、上の #view-mail 配下の
+   .mail-tab-btn ルールは当たらない。選択状態を単独で定義する。 */
+#mail-settings-accounts .mail-settings-acct-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-soft);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 0.5rem;
+  cursor: pointer;
+  transition: color var(--duration-fast), border-color var(--duration-fast), background-color var(--duration-fast);
+}
+#mail-settings-accounts .mail-settings-acct-btn:hover {
+  color: var(--text-main);
+  border-color: var(--border-strong);
+}
+#mail-settings-accounts .mail-settings-acct-btn[aria-selected="true"] {
+  color: var(--text-accent-strong);
+  border-color: var(--accent-primary);
+  background-color: var(--accent-soft);
+}
+#mail-settings-accounts .mail-settings-acct-btn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+/* 詳細ペイン（グリッド第2列 minmax(0,1fr) に収める）。長い件名・宛先・連続文字列は折り返し、右ペインが画面外へ溢れない */
+#view-mail #mail-detail-subject,
+#view-mail #mail-detail-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* ヘッダーの下書きタブボタンと下書き保存ボタン（新規作成と同一の 2.4rem 高・左右 0.8rem。下書き保存の真右に下書きタブを置く） */
+#view-mail #mail-save-draft-btn,
+#view-mail #mail-btn-folder {
+  height: 2.4rem;
+  padding: 0 0.8rem;
+  font-size: 0.875rem;
+}
+
+/* 新規作成モーダルのフッター（閉じる・下書き保存・送信する）。下書き保存の左右余白とボタン間隔を広げる（間隔 1.2rem・ボタン内余白 1.4rem） */
+#mail-compose-modal .modal-footer {
+  gap: 1.2rem;
+}
+#mail-compose-modal .modal-footer .btn-primary,
+#mail-compose-modal .modal-footer .btn-secondary {
+  padding-inline: 1.4rem;
 }
 
 /* 8.x スケジュール月ナビ（‹ [年月] › をグリッド中心直上に隣接配置。ラベルは年月选择メニューを開く） */
@@ -1134,11 +1266,36 @@
   color: var(--text-soft);
 }
 
-.dash-facility-empty {
-  padding: 0.35rem 0.2rem;
+/* ===== ダッシュボード 4セクション共通: 空状態・読み込み中プレースホルダ =====
+   以前は 本日の連絡=text-sm(実効1.12rem) / 未読メール・ニュース=text-xs(実効1rem) /
+   施設予約・未読メール=.dash-facility-empty・.dash-mail-empty(0.875rem) /
+   校内行事=サイズ指定なし(親の継承) の4書式が混在し、同じ「まだ何もない」表示でも
+   セクションごとに文字サイズと余白が違っていた。0.9rem は readability の下限
+   （.badge / .badge-count と同じ値）に揃えた共通書式。 */
+.dash-empty {
+  padding: 0.5rem 0.25rem;
   text-align: center;
-  font-size: 0.875rem;
+  font-size: 0.9rem;
+  line-height: 1.6;
   color: var(--text-muted);
+}
+
+/* ===== ダッシュボード見出し行右端の「タブへ移動」ボタン（4セクション共通） =====
+   以前は 簡易承認・未読メール=py-1.5 px-2 text-[11px] / 施設予約・ニュース=py-1 px-2.5 text-sm /
+   校内行事=btn-secondary ではないただのテキストリンク の3recipe があり、高さ・枠・
+   type 属性が揃っていなかった。font-size は readability.css の
+   .btn-secondary { font-size: 1.02rem !important } が全ボタンで潰すため、markup 側の
+   text-[11px] / text-sm は効かない死んだクラスだった（ゆえにここでは枠と余白だけを持つ）。
+   padding は scripts/test-dashboard-mail-summary.mjs §4「見出し行右端の2ボタン」が
+   実測している py-1.5 px-2 と同一値で固定し、h3 の右から見えてカード内側に収まる幅を維持する。 */
+.dash-jump-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  padding: 0.375rem 0.5rem;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .dash-facility-count {
@@ -1156,11 +1313,11 @@
   border-radius: 0.5rem;
   background-color: var(--bg-surface-strong);
   border: var(--border-width) solid var(--border-divider);
-  height: 74px;
+  height: calc(74px * var(--size-scale, 1));
   overflow: hidden;
 }
 
-/* 行の高さは固定（74px）。件名は1行にクリップし、内容が伸びても行の高さは変わらない */
+/* 行の高さは固定（標準 74px＝テーマ設定のサイズ係数で伸縮）。件名は1行にクリップし、内容が伸びても行の高さは変わらない */
 .dash-mail-item .dash-mail-subject {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -1173,12 +1330,7 @@
   overflow: hidden;
 }
 
-.dash-mail-empty {
-  padding: 0.35rem 0.2rem;
-  text-align: center;
-  font-size: 0.875rem;
-  color: var(--text-muted);
-}
+/* 空状態の表示は 4セクション共通の .dash-empty へ統合済み（旧 .dash-mail-empty は廃止） */
 
 .dash-news-body {
   margin: 0;
@@ -1207,8 +1359,9 @@
   white-space: nowrap;
 }
 
-/* 未読マーカは14px（17.5pxのリンク見出しより小さい＝第6条。root が 17.5px のため px で書く） */
-.dash-news-unread-marker { flex: 0 0 auto; font-size: 14px; line-height: 14px; }
+/* 未読マーカは14px（17.5pxのリンク見出しより小さい＝第6条。root が 17.5px のため px で書く。
+   テーマ設定のサイズ係数で見出しと同一係数で伸縮し、大小の関係を保つ） */
+.dash-news-unread-marker { flex: 0 0 auto; font-size: calc(14px * var(--size-scale, 1)); line-height: calc(14px * var(--size-scale, 1)); }
 
 /* 「本日の連絡」のカードは button（施設予約 data-facility-open と同じ慣習）。中身 span は block 化 */
 button.dash-news-item {
@@ -1267,6 +1420,67 @@ span.dash-news-body { display: block; }
   border-color: var(--border-main);
 }
 
+/* ===== ヘッダーは1行固定（幅が狭くなったら 天気 → 日時 → 更新履歴 の順に枠を隠す） =====
+   ヘッダーは高 h-16（4rem）固定。項目を折り返すと枠の高さが膨張してヘッダー枠からはみ出す。
+   折り返さない項目（タイトル・ユーザーメニュー・各枠）は flex-shrink:0 で縮めず、
+   余り幅はツールバーの min-width:0 とヘッダーの overflow:hidden で吸収する（文字は折り返さない）。
+   段階的非表示は header-layout.js が data-header-tier と data-header-hidden を実測して決める（可逆）。 */
+.app-header {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+/* ツールバーは縮める側（内部項目は縮まない）。はみ出しはクリップされる */
+.header-toolbar {
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+/* ヘッダー内の項目は1行（文字折り返しによる高さ膨張を防ぐ） */
+.app-header .header-tier-item,
+.app-header .header-widget,
+.app-header .header-widget--static,
+.app-header #header-title,
+.app-header #header-user,
+.app-header #user-menu-btn {
+  white-space: nowrap;
+}
+
+/* 縮小優先度: タイトルと各枠は縮まない（押し出されない） */
+.app-header .header-title,
+.app-header .header-tier-item,
+.app-header .header-user {
+  flex-shrink: 0;
+}
+
+/* 段階的非表示（JS 実測で切替・幅が広がれば再表示）:
+   data-header-hidden="true" は display:none（自前 CSS。Tailwind CDN の JIT 待ちにしない） */
+.app-header [data-header-hidden="true"] {
+  display: none !important;
+}
+
+/* ===== ヘッダーのドロップダウン（通知履歴・アカウントメニュー）は body 直下の固定レイヤ =====
+   ヘッダー枠は1行固定で overflow:hidden（上の段階的非表示）＋ stacking context（sticky z-30）。
+   ヘッダー内の absolute ドロップダウンは枠高 h-16 にクリップされ、かつ z-30 の内で描画されるため、
+   本体コンテンツ（main のカード）、画面下バー（z-40）、施設タイムライン sticky ヘッダー（z-50）、
+   モーダル（z-50）に隠れてユーザーに見えなかった（2026-12-06 実測: 通知 dd rect 64-211px／ヘッダー下辺 70px、
+   中心の elementFromPoint は main のカード、アカウントメニュー rect 66-289px も同じ）。
+   → ドロップダウンは body 直下 #header-dropdown-layer（fixed・z-70＝モーダル z-50 とトースト z-60 より上）へ移す。
+   レイヤは画面全領域を覆うので pointer-events:none（実クリックは素通しして下へ届く）、ドロップダウンだけ auto。
+   位置 top/left はアンカーボタン実測で header-layout.js が JS で決める（CSS にしきい値なし）。
+   検証: npm run test:ui:header-dropdown（px とピクセル実測）と npm run test:ui:header-layout（1行固定）。 */
+#header-dropdown-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  pointer-events: none;
+}
+.header-dropdown {
+  position: fixed;
+  z-index: 70 !important;
+  pointer-events: auto;
+}
+
 /* 添付ファイル一覧（右ペイン・詳細モーダル共用） */
 .attachment-block { margin-top: 0.75rem; }
 .attachment-heading {
@@ -1295,6 +1509,135 @@ span.dash-news-body { display: block; }
   border: 1px solid var(--border-divider);
   border-radius: 0.5rem;
   padding: 0.35rem 0.6rem;
+}
+
+/* チャットの送信待ち添付 chips（📎 が hidden file input を開くだけ。chips の × で個別除去する）
+   掲示版 upload-form と同じ色分け: 背景 bg-surface-strong・枠 border-main・ファイル名 text-main・サイズ text-muted、
+   × は text-soft が定常で hover で text-danger-strong（削除系は赤系）。件数 badge は accent-soft。
+   compact 行（実測 1チップ＝高さ 22〜23px・幅 220px 以下・名前は truncate、chip 行は display:none で場所を取らない） */
+.chat-file-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 11px;
+  line-height: 1;
+  background-color: var(--bg-surface-strong);
+  border: var(--border-width) solid var(--border-main);
+  border-radius: 9999px;
+  padding: 0.15rem 0.5rem;
+  max-width: 220px;
+}
+.chat-chip-remove {
+  color: var(--text-soft);
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 0.15rem;
+  cursor: pointer;
+}
+.chat-chip-remove:hover {
+  color: var(--text-danger-strong);
+}
+.chat-attachment-delete {
+  color: var(--text-danger-strong);
+}
+
+/* ===== チャット composer（v3.2.2追加12・2026-12-05: 📎 → 入力欄 → 送信 を1行に並べ、composer の上下余白を
+   詰めて履歴エリアの縦幅を最大化する。v3.2.2追加15・2026-12-06: 入力欄の初期高さは2行（min-height 84px 锚）
+   ＝クリック・ティックしやすい。上下の独立ボタン行と常時表示のヒント行は置かない（UI十条8b・UI十条9）。
+   寸法は calc(px * var(--size-scale,1)) の锚で決める（Tailwind JIT 待ちにしない）。
+   実測値は README と ISSystem仕様書 §14 のチャット添付条。 */
+.chat-composer {
+  border-top: var(--border-width) solid var(--border-divider);
+  background-color: var(--bg-overlay);
+  padding: 0.3rem 0.5rem 0.45rem;
+}
+/* 1行の flex 行（下揃え。入力欄が伸びても送信ボタンは底辺を揃える） */
+.chat-composer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.35rem;
+  min-width: 0;
+}
+/* 📎（左端。高さ＝42px 锚＝送信ボタンと同じ。入力欄は初期2行（84px）で下揃えなので 📎 と送信は入力欄の底辺に揃う。
+   件数 badge は 0 件で hidden＝0を書かない） */
+.chat-attach-btn {
+  flex-shrink: 0;
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  height: calc(42px * var(--size-scale, 1));
+  padding: 0 0.45rem;
+  font-size: calc(11px * var(--size-scale, 1));
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--text-main);
+  background-color: var(--bg-surface);
+  border: var(--border-width) solid var(--border-main);
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+.chat-attach-btn > i { flex-shrink: 0; }
+/* 件数 badge（0件時は base.css の .hidden で非表示。1〜10は数字だけ。accent-soft の pills） */
+.chat-attach-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.25rem;
+  border-radius: 9999px;
+  background-color: var(--accent-soft);
+  color: var(--accent-strong);
+  border: var(--border-width) solid var(--accent-border-soft);
+  font-size: calc(10px * var(--size-scale, 1));
+  font-weight: 700;
+  line-height: 1;
+}
+/* 入力欄（中央。初期2行＝min-height 84px 锚（v3.2.2追加15・2026-12-06＝初期から2〜3行分の高さでクリックしやすい）、
+   改行・長文で自動拡張、max-height 130px（約3行）锚を超えたら内部スクロール。
+   上下パディングの compact 化は readability.css の textarea.input-field.chat-message-input（!important）で行う） */
+.chat-message-input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  min-height: calc(84px * var(--size-scale, 1));
+  max-height: calc(130px * var(--size-scale, 1));
+  overflow-y: auto;
+  resize: none;
+}
+/* 送信ボタン（右端。高さは 42px 锚（初期1行分）のまま。下揃え固定＝入力欄が初期2行・長文で伸びても底辺が揃う）。
+   クラスはコメント送信と同一のユーティリティ列を保つ（`test-bulletin-split.mjs` のデザイン統一チェック）ので、
+   寸法は id セレクタで当てる */
+#chat-send-form button[type="submit"] {
+  flex-shrink: 0;
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  height: calc(42px * var(--size-scale, 1));
+  padding: 0 0.85rem;
+  font-size: calc(12px * var(--size-scale, 1));
+  font-weight: 700;
+  white-space: nowrap;
+}
+/* 選択中の添付チップ行（0件時は :empty＝display:none で場所を取らない。ファイルを選ぶと入力欄の上に出る） */
+.chat-attach-list {
+  list-style: none;
+  margin: 0 0 0.25rem;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  max-width: 100%;
+}
+.chat-attach-list:empty { display: none; }
+/* chips は compact（1チップ高 19px・max-width 220px。10件でも6段以内に収まり、composer が3行を超えない） */
+.chat-attach-list .chat-file-chip {
+  max-width: min(220px, 100%);
+  padding: 0.15rem 0.45rem;
+  font-size: calc(11px * var(--size-scale, 1));
 }
 
 /* コメント欄（投稿者への補足・確認。右ペインに並べてその場で送信） */
@@ -1485,6 +1828,39 @@ span.dash-news-body { display: block; }
   opacity: 0.82;
   font-weight: 500;
 }
+/* ─── 施設カテゴリタブのチップ（スケジュール部署カテゴリチップと同一の形） ─────── */
+/* 選択中: 着色バッジ + 二重リング + 太字 + check アイコン（#facility-cat-chip-row の先頭は「すべて」） */
+.facility-cat-chip-selected {
+  box-shadow: 0 0 0 2px var(--accent-ring);
+  font-weight: 700;
+  border-style: solid;
+}
+
+/* 非選択: 破線枠・薄色・通常字（選択中と明確に区別、文字コントラストは 4.5:1 を維持） */
+.facility-cat-chip-unselected {
+  border-style: dashed;
+  opacity: 0.82;
+  font-weight: 500;
+}
+
+/* ─── 施設タイムラインの名称列と内側の最小幅（Tailwind CDN の JIT 生成に依存しない局所锚） ─── */
+/* CDN の読み込み race で w-40 と min-w-[880px] が生えないと、名称列が内幅いっぱいに広がり
+   （実測 headCellW 682px）、横スクロール幅 0（maxScrollX 0）になって sticky 名称列の実測が落ちる。
+   寸法はローカル CSS で確定させる（UI条第9条。10rem はサイズプリセットで伸縮＝標準 175px） */
+#view-facility .facility-name-cell {
+  width: min(10rem, 100%) !important;
+}
+#view-facility .timeline-scroll-container > div {
+  min-width: 880px;
+}
+
+/* カテゴリタブは #view-facility 直下（ヘッダーとタイムラインの間の独立行）。
+   末尾の「カテゴリ管理」ボタンは ADMIN のみに出る（追加・削除は ADMIN のみ） */
+#view-facility #facility-cat-chip-row .facility-cat-chip:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
 /* ===== スケジュール：タイトルバー・カテゴリ選択パネル・表示モードタブ =====
    ★ 枠内のコントロール高さを 2.4rem（職員掲示板・施設物品予約のヘッダーと同じ）に統一。
    ★ 「カテゴリ選択」トグルの幅はラベル文字で決まり、選択状態の読み出し部
@@ -1641,6 +2017,10 @@ span.dash-news-body { display: block; }
 .dash-fx-card {
   position: relative;
   overflow: hidden;
+  /* 労いカードは粒子アニメーションの枠（瞬き系の帯は top 4〜72% + 絵文字最大26px（keyframes 50% で scale 1.12）
+     + translateY(10px) を引いた安全域）。上段グリッドの隣カードが薄いと枠が 105px まで縮み、72% の粒子が
+     枠下端を越えた（実測 maxY50 109 > h+1）。最小高さを局所锚で保証する（UI条第9条＝px 锚は --size-scale で伸縮） */
+  min-height: calc(160px * var(--size-scale, 1));
 }
 
 .dash-fx-layer {

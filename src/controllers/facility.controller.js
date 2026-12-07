@@ -33,11 +33,12 @@ export const facilityController = {
   /**
    * 月別予約件数取得 (GET /api/facilities/month-counts)
    * ミニカレンダーの「●」（予約のある日）打点用。対象月の各日付の件数を counts で返す
+   * ※ category が送られたらその施設カテゴリの予約だけ数える（カテゴリタブの絞り込みと一致させる）
    */
   async getMonthCounts(req, res) {
     try {
       const targetDate = req.query.date || new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
-      const result = await facilityModel.getMonthCounts(targetDate);
+      const result = await facilityModel.getMonthCounts(targetDate, req.query.category || null);
       return res.status(200).json({ success: true, ...result });
     } catch (err) {
       console.error('[FacilityController MonthCounts Error]:', err);
@@ -309,6 +310,93 @@ export const facilityController = {
       return res.status(status).json({
         success: false,
         message: err.message || '施設・備品の削除に失敗しました。'
+      });
+    }
+  },
+
+  // ================= 施設カテゴリマスタ (タブは全ユーザー・追加/削除は ADMIN のみ) =================
+
+  /**
+   * カテゴリマスタ一覧 (GET /api/facilities/categories)
+   * カテゴリタブの並び・各カテゴリの施設数を返す (閲覧は全ユーザー)
+   */
+  async getFacilityCategories(req, res) {
+    try {
+      const { categories, count } = await facilityService.listFacilityCategories();
+      return res.status(200).json({
+        success: true,
+        count,
+        categories,
+        data: categories
+      });
+    } catch (err) {
+      console.error('[FacilityController Category List Error]:', err);
+      return res.status(200).json({ success: true, count: 0, categories: [], data: [] });
+    }
+  },
+
+  /**
+   * カテゴリの追加 (POST /api/facilities/categories) ※ システム管理者 ADMIN のみ
+   */
+  async createFacilityCategory(req, res) {
+    try {
+      const user = req.user;
+      const created = await facilityService.createFacilityCategory(req.body, user);
+
+      const io = req.app ? req.app.get('io') : null;
+      if (io) {
+        io.emit('facility:master_changed', {
+          action: 'category',
+          category: created,
+          userId: user.id || user._id,
+          userName: user.name || 'システム管理者'
+        });
+      }
+
+      return res.status(201).json({
+        success: true,
+        message: `カテゴリ「${created.name}」を追加しました。`,
+        category: created,
+        data: created
+      });
+    } catch (err) {
+      const status = err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 400;
+      return res.status(status).json({
+        success: false,
+        message: err.message || 'カテゴリの追加に失敗しました。'
+      });
+    }
+  },
+
+  /**
+   * カテゴリの削除 (DELETE /api/facilities/categories/:code) ※ ADMIN のみ
+   * そのカテゴリに施設が残る場合は 409 で拒否される
+   */
+  async deleteFacilityCategory(req, res) {
+    try {
+      const user = req.user;
+      const removed = await facilityService.deleteFacilityCategory(req.params.code, user);
+
+      const io = req.app ? req.app.get('io') : null;
+      if (io) {
+        io.emit('facility:master_changed', {
+          action: 'category',
+          categoryCode: removed.code,
+          userId: user.id || user._id,
+          userName: user.name || 'システム管理者'
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: `カテゴリ「${removed.name}」を削除しました。`,
+        data: removed
+      });
+    } catch (err) {
+      const status = err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 400;
+      return res.status(status).json({
+        success: false,
+        message: err.message || 'カテゴリの削除に失敗しました。'
       });
     }
   }

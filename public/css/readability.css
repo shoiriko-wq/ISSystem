@@ -15,7 +15,20 @@
    -------------------------------------------------------------------------- */
 html {
   font-size: 17.5px;            /* rem scale +~10% => spacing, icons, paddings grow together */
+  --size-scale: 1;              /* px 直書きの锚（収納サイドバー 67.25px・未読バッヂ・共有リンク見出し・
+                                   未読メール行・未読マーカ）を伸縮させる係数 */
 }
+
+/* テーマ設定モーダルの「サイズ」プリセット（html font-size が唯一の伸縮点＝rem 基準の余白・
+   アイコン・カード・ボタンが一斉に伸縮する。px 直書きの锚は calc(px * var(--size-scale)) で
+   同じ係数に従う）。既定は標準（フルHD 1920×1080 のサイズ感）。コンパクトは HD（1366×768）で
+   大きく感じる教職員向け。選択は localStorage（is_system_size_preference_v1）へ自動保存され、
+   次回読み込み時から適用される。検証: npm run test:ui:theme-size（px 実測）。
+   JS 側のプリセット定義は public/js/theme.js の SIZE_PRESETS（px と scale が一致）。 */
+html.ui-size-compact  { font-size: 15.75px; --size-scale: 0.9; }
+html.ui-size-standard { font-size: 17.5px;  --size-scale: 1; }
+html.ui-size-large    { font-size: 19.6px;  --size-scale: 1.12; }
+html.ui-size-xl       { font-size: 21px;    --size-scale: 1.2; }
 
 body {
   letter-spacing: 0.012em;
@@ -162,6 +175,22 @@ textarea.input-field {
   padding-left: 2.5rem !important;
 }
 
+/* チャット composer の入力欄（v3.2.2追加12・2026-12-05、追加15・2026-12-06）: 上の .input-field の !important
+   （上下 0.7rem＝12.25px）では初期2行（rows=2・min-height 84px）の box が 97px へ膨らみ composer が重くなる。
+   上下パディングだけ 0.2rem へ詰めて初期2行＝実測 84px（左右は既定 0.9rem、line-height は 1.5 のまま）。
+   3クラス specificity + !important で読みやすさ既定に勝たせる */
+textarea.input-field.chat-message-input {
+  padding: 0.2rem 0.9rem !important;
+}
+
+/* チャット送信待ち chip のクリップアイコン（w-3 h-3）: 上の 1.25rem !important（22px）では chip 高が31pxになり
+   compact 行（高 24px以下）を保てない。chip 内だけは 0.85rem（15px）へ戻す（3クラス specificity + !important） */
+.chat-file-chip svg.w-3.h-3,
+.chat-file-chip i[data-lucide] {
+  width: 0.85rem !important;
+  height: 0.85rem !important;
+}
+
 /* 全日未読ボタン（検索ボックスの右）は検索ボックスと同一設計にする。
    components.css の btn-secondary は使わない（btn-secondary が 1.02rem !important を張るため、
    ここ（読みやすさ用の最終ファイル）で検索ボックスと同じ 1.05rem・700・角丸 0.5rem・
@@ -231,6 +260,24 @@ html[data-theme-mode="dark"] .sched-cat-chip .text-main {
 
 html[data-theme-mode="light"] .sched-cat-chip-unselected,
 html[data-theme-mode="dark"] .sched-cat-chip-unselected {
+  opacity: 0.85;
+}
+
+/* Facility category chips (施設カテゴリタブ) sit on the same pastel fill as the
+   schedule chips, so the label takes the content ink in both themes. */
+html[data-theme-mode="light"] .facility-cat-chip,
+html[data-theme-mode="light"] .facility-cat-chip .text-muted,
+html[data-theme-mode="light"] .facility-cat-chip .text-soft,
+html[data-theme-mode="light"] .facility-cat-chip .text-main,
+html[data-theme-mode="dark"] .facility-cat-chip,
+html[data-theme-mode="dark"] .facility-cat-chip .text-muted,
+html[data-theme-mode="dark"] .facility-cat-chip .text-soft,
+html[data-theme-mode="dark"] .facility-cat-chip .text-main {
+  color: var(--text-main) !important;
+}
+
+html[data-theme-mode="light"] .facility-cat-chip-unselected,
+html[data-theme-mode="dark"] .facility-cat-chip-unselected {
   opacity: 0.85;
 }
 
@@ -1074,7 +1121,7 @@ html[data-theme-mode='light'] .btn-success {
 .news-link-card__title {
   flex: 1 1 auto !important;
   min-width: 0 !important;
-  font-size: 17.5px !important;
+  font-size: calc(17.5px * var(--size-scale, 1)) !important;
   font-weight: 700 !important;
   line-height: 1.35 !important;
   color: var(--text-main) !important;

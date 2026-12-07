@@ -1476,3 +1476,53 @@ CREATE INDEX IF NOT EXISTS idx_simple_card_dismissals_user ON simple_card_dismis
 -- 13f. チャット部屋からカードを逆参照（カード1件につき専用スレッド1つ。惰性作成後に chat_channels.card_id へ刻む）
 ALTER TABLE chat_channels ADD COLUMN IF NOT EXISTS card_id TEXT REFERENCES simple_cards(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_chat_channels_card ON chat_channels(card_id);
+
+-- -----------------------------------------------------------------------------
+-- 14. 施設カテゴリマスタ (facility_categories)
+-- ※ resources.category と対応する英大文字キー (code)。カテゴリタブは全教職員が見られる。
+--   カテゴリの追加・削除はシステム管理者 (ADMIN) のみ（施設そのものの追加・改名・削除は教務部 KYOMU）。
+--   code の採番は日本語名からも作れる CAT_n（n は既存の最大番号+1）。
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS facility_categories (
+  id SERIAL PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL UNIQUE,
+  icon TEXT NOT NULL DEFAULT 'square',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uniq_facility_category_code ON facility_categories (lower(code));
+CREATE INDEX IF NOT EXISTS idx_facility_categories_sort ON facility_categories (sort_order);
+
+-- 初期カテゴリ（seed の facilities が使う ROOM・SPECIAL を含む。既存 DB には足りない行だけ足す）
+INSERT INTO facility_categories (id, code, name, icon, sort_order)
+VALUES
+  (1, 'ROOM', '教室', 'building-2', 1),
+  (2, 'GYM', '体育館', 'dumbbell', 2),
+  (3, 'HALL', 'ホール', 'users', 3),
+  (4, 'MEETING', '会議室', 'presentation', 4),
+  (5, 'LAB', '工作室・ラボ', 'flask-conical', 5),
+  (6, 'SPECIAL', '特別教室', 'microscope', 6),
+  (7, 'OUTDOOR', '屋外', 'tree-pine', 7),
+  (8, 'EQUIPMENT', '備品', 'cube', 8),
+  (9, 'VEHICLE', '車両', 'bus', 9),
+  (10, 'OTHER', 'その他', 'square', 10)
+ON CONFLICT (id) DO NOTHING;
+
+-- code 衝突（過去の手動追加）では名前・並び順だけ合わせる
+INSERT INTO facility_categories (code, name, icon, sort_order)
+VALUES
+  ('ROOM', '教室', 'building-2', 1),
+  ('GYM', '体育館', 'dumbbell', 2),
+  ('HALL', 'ホール', 'users', 3),
+  ('MEETING', '会議室', 'presentation', 4),
+  ('LAB', '工作室・ラボ', 'flask-conical', 5),
+  ('SPECIAL', '特別教室', 'microscope', 6),
+  ('OUTDOOR', '屋外', 'tree-pine', 7),
+  ('EQUIPMENT', '備品', 'cube', 8),
+  ('VEHICLE', '車両', 'bus', 9),
+  ('OTHER', 'その他', 'square', 10)
+ON CONFLICT (code) DO NOTHING;
+
+SELECT setval(pg_get_serial_sequence('facility_categories', 'id'), (SELECT MAX(id) FROM facility_categories));

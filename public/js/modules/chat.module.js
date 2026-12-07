@@ -3,7 +3,7 @@
  * 職員チャット・カスタムグループ作成・グループ非表示・メンバー一覧・コメント取り消し・既読/未読表示・改行送信最適化
  */
 
-import { apiGet, apiPost, apiPut, apiDelete } from '../api.js';
+import { apiGet, apiPost, apiPut, apiDelete, apiPostForm, apiDownload, saveBlobAsFile } from '../api.js';
 import { formatDate, escapeHTML, refreshLucideIcons, showToast, openModal, closeModal, userAvatarHtml } from '../ui-helpers.js';
 import { state, setUnreadCount } from '../state.js';
 import { socketClient } from '../socket.js';
@@ -21,6 +21,18 @@ let hiddenChannels = new Map(); // channelId -> channel
 let showHiddenSection = false;
 // 非表示編集モード（サイドバーの目のマークボタンで ON/OFF。ON の時だけグループ名の横に非表示ボタンが出る）
 let hideEditMode = false;
+
+// ── ファイル添付（POST /api/chat/channels/:channelId/attachments）──
+// 1回10件・1件10MB・拡張白名单はサーバー（src/services/upload.service.js 17-22行の ALLOWED_EXTENSIONS
+// と config/default.js 244-246行の maxFileSize / maxFilesPerUpload）と同一条件を code で先に弾く
+const CHAT_MAX_FILES = 10;
+const CHAT_MAX_FILE_BYTES = 10485760; // 10MB
+const CHAT_ALLOWED_EXTENSIONS = [
+  '.pdf', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg',
+  '.txt', '.md', '.csv', '.tsv', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.zip'
+];
+// 送信待ちの添付（📎 で選択して chips 行に出す。送信成功でクリア、失敗では残して再送できる）
+let pendingFiles = [];
 
 /**
  * 非表示編集モードの切替（目のマークボタン）
@@ -262,22 +274,32 @@ export async function initChatModule() {
           <div class="text-center py-10 text-xs text-muted">メッセージを読み込み中...</div>
         </div>
 
-        <!-- 入力フォームエリア -->
-        <div class="p-3 border-t border-divider bg-overlay space-y-2">
-          <!-- 簡易オプション -->
-          <div class="flex items-center justify-between text-xs">
-            <label class="flex items-center gap-1.5 cursor-pointer text-muted hover-text-main">
-              <input type="checkbox" id="chat-attach-approval" class="rounded border-main bg-surface text-accent focus-ring-accent">
-              <span class="text-[11px]">承認リクエストボタンを付与</span>
-            </label>
-            <span class="text-[10px] text-muted">Enterで送信 / Shift + Enterで改行</span>
-          </div>
+        <!-- 入力フォームエリア（v3.2.2追加12・2026-12-05: 📎 → 入力欄 → 送信 を1行に並べ、composer の上下余白を
+             詰めて履歴エリアの縦幅を最大化する。上下の独立ボタン行と常時表示のヒント行は置かない（UI十条9:
+             送信条件は textarea の placeholder と title、添付上限は 📎 の title で語る）。
+             v3.2.2追加15・2026-12-06: 入力欄の初期高さは2行（rows=2・min-height 84px 锚）＝1行目よりクリック・
+             ティックしやすく、長文では scrollHeight まで伸び max-height（130px 锚＝約3行）で止まり内部スクロール、
+             送信で初期2行へ戻る。📎 と送信ボタンは 42px のまま下揃え（入力欄が伸びても底辺は揃う）。
+             選択中チップは入力欄の上（同一コンテナ内）に compact 表示し、0件時は :empty で場所を取らない） -->
+        <div class="chat-composer border-t border-divider bg-overlay">
+          <!-- 送信待ち添付の chips 行（📎 が hidden file input を開くだけ。選択は chips 行に出し、chips の × で個別除去する。
+               送信で本文と一緒に POST /api/chat/channels/:channelId/attachments（multipart）。添付だけ（本文なし）も送れる。
+               1回10件・1件10MB・拡張白名单はサーバー（upload.service.js）と同一条件を code で先に弾く。
+               ※ textarea の required は外す（空本文＋添付だけを通すため。空本文＋添付なしは sendMessage で弾く） -->
+          <ul id="chat-attach-list" class="chat-attach-list" aria-label="選択中の添付ファイル"></ul>
 
-          <form id="chat-send-form" class="flex items-end gap-2">
-            <div class="flex-1">
-              <textarea id="chat-input-message" rows="2" class="input-field text-xs resize-none" placeholder="メッセージを入力... (Enterで送信)" required></textarea>
-            </div>
-            <button type="submit" class="btn-primary py-2 px-4 h-[42px] font-bold text-xs flex items-center justify-center gap-1.5 flex-shrink-0">
+          <form id="chat-send-form" class="chat-composer-row">
+            <button id="chat-btn-attach" type="button" class="chat-attach-btn"
+                    aria-label="ファイルを添付（1回10件・1件10MB）" title="ファイルを添付（1回10件・1件10MB）">
+              <i data-lucide="paperclip" class="w-3.5 h-3.5"></i> 添付
+              <span id="chat-attach-count" class="chat-attach-count hidden">0</span>
+            </button>
+            <input id="chat-files" type="file" multiple class="hidden" tabindex="-1" aria-hidden="true"
+                   accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp,.svg,.txt,.md,.csv,.tsv,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip">
+            <textarea id="chat-input-message" rows="2" class="input-field chat-message-input"
+                      placeholder="メッセージを入力...(Shift+Enterで改行、Enterで送信)" aria-label="メッセージ"
+                      title="Enterで送信 / Shift + Enterで改行"></textarea>
+            <button type="submit" class="btn-primary py-2 px-4 h-[42px] font-bold text-xs flex items-center justify-center gap-1.5 flex-shrink-0" title="送信（Enterでも送信できる）">
               <i data-lucide="send" class="w-4 h-4"></i> 送信
             </button>
           </form>
@@ -365,6 +387,47 @@ function bindEvents() {
         e.preventDefault();
         sendMessage();
       }
+    });
+
+    // 自動成長（v3.2.2追加12・2026-12-05・追加15・2026-12-06: 初期は2行分（min-height 84px 锚）。
+    // 改行・長文で scrollHeight まで伸び、CSS の max-height（130px 锚＝約3行）を超えたらその高さで止まり
+    // 内部スクロールする。空になると min-height（初期2行）へ戻る）
+    textarea.addEventListener('input', () => {
+      applyChatInputHeight(textarea);
+    });
+    // 初期高さは2行分（textarea の既定余白を置かない＝composer は初期2行で始まる）
+    applyChatInputHeight(textarea);
+  }
+
+  // ファイル添付（📎 は hidden file input を開くだけ。change で chips 行を描画し、chips の × で個別除去する）
+  const chatFileInput = document.getElementById('chat-files');
+  document.getElementById('chat-btn-attach')?.addEventListener('click', () => {
+    if (chatFileInput) chatFileInput.click();
+  });
+  if (chatFileInput) {
+    chatFileInput.addEventListener('change', () => {
+      const picked = Array.from(chatFileInput.files || []);
+      const reason = chatFilesRejectReason(picked);
+      if (reason) {
+        showToast(reason, 'warning');
+        chatFileInput.value = '';
+        pendingFiles = [];
+        renderChatAttachChips();
+        return;
+      }
+      pendingFiles = picked;
+      renderChatAttachChips();
+    });
+  }
+  // chips の × で個別除去（hidden input の FileList は消せないため、pendingFiles を残したものが正。描画で一致させる）
+  const chatChipList = document.getElementById('chat-attach-list');
+  if (chatChipList) {
+    chatChipList.addEventListener('click', (e) => {
+      const rm = e.target.closest('[data-remove-chat-file]');
+      if (!rm) return;
+      const idx = Number(rm.getAttribute('data-remove-chat-file'));
+      pendingFiles = pendingFiles.filter((_, i) => i !== idx);
+      renderChatAttachChips();
     });
   }
 
@@ -460,9 +523,9 @@ function setupSocketListeners() {
           senderAvatar: rawMsg.sender_avatar || rawMsg.senderAvatar || rawMsg.avatar_url || null,
           text: text,
           cancelled: rawMsg.cancelled === true || rawMsg.is_cancelled === 1,
-          hasApprovalCard: rawMsg.has_approval_card || rawMsg.hasApprovalCard || false,
-          approved: rawMsg.is_approved || rawMsg.approved || false,
           createdAt: rawMsg.created_at || rawMsg.createdAt || new Date().toISOString(),
+          // 添付付き投稿の Socket 配信（POST attachments が chat:message に添付メタを載せて配信する）
+          attachments: Array.isArray(rawMsg.attachments) ? rawMsg.attachments : [],
           unreaders: Array.isArray(rawMsg.unreaders)
             ? rawMsg.unreaders
             : (incomingRoster ? incomingRoster.unreaders : []),
@@ -894,9 +957,9 @@ export async function loadMessages(channelId = currentChannelId) {
       text: m.message_text || m.text || m.content || '',
       cancelled: m.cancelled === true || m.is_cancelled === 1 || m.is_cancelled === true,
       cancelledAt: m.cancelled_at || m.cancelledAt || null,
-      hasApprovalCard: m.has_approval_card || m.hasApprovalCard || false,
-      approved: m.is_approved || m.approved || false,
       createdAt: m.created_at || m.createdAt,
+      // チャット添付メタ（chat.service.getMessages が chat_attachments を message_id で束ねて付ける）
+      attachments: Array.isArray(m.attachments) ? m.attachments : [],
       unreaders: m.unreaders || [],
       unreadIds: m.unreadIds || m.unread_ids || null,
       unreadEstimate: Array.isArray(m.unreadIds)
@@ -1157,19 +1220,27 @@ function renderMessagesList() {
  */
 async function sendMessage() {
   const textarea = document.getElementById('chat-input-message');
-  const approvalCheck = document.getElementById('chat-attach-approval');
 
   if (!textarea) return;
   const text = textarea.value.trim();
-  if (!text) return;
+  const files = pendingFiles.slice();
+
+  // 空本文＋添付なしは送らない（textarea の required は外してあるため code で弾く）。
+  // 空本文＋添付だけは送れる（chat.service.attachFiles の caption 任意と同一契約）
+  if (!text && files.length === 0) return;
+
+  // サーバー条件（1回10件・1件10MB・拡張白名单）を code で先に弾く（400/413/415 をクライアントで先回し）
+  const reject = chatFilesRejectReason(files);
+  if (reject) {
+    showToast(reject, 'warning');
+    return;
+  }
 
   // ★ 職員全体チャット撤廃（2026/11/9 v3.1.2）: 送信先グループが未作成の場合は送信しない
   if (!currentChannelId) {
     showToast('送信先のグループがありません。「グループ作成」からグループを作成してください', 'warning');
     return;
   }
-
-  const hasApprovalCard = approvalCheck ? approvalCheck.checked : false;
 
   const tempId = 'msg-' + Date.now();
   // 楽観更新時の未読者名簿：新着コメントは「メンバーのうち送信者（自分）以外＝全員未読」
@@ -1185,9 +1256,9 @@ async function sendMessage() {
     senderName: state.currentUser ? state.currentUser.name : '自分',
     senderAvatar: state.currentUser ? (state.currentUser.avatar_url || null) : null,
     text,
-    hasApprovalCard,
-    approved: false,
     createdAt: new Date().toISOString(),
+    // 楽観行の添付（id は応答後に埋めるため、この段階ではダウンロード・削除ボタンを出さない）
+    attachments: files.map((f) => ({ name: f.name, size: f.size, id: null, uploadedBy: currentUserId() })),
     unreaders: optimisticRoster.unreaders,
     unreadIds: optimisticRoster.unreadIds,
     unreadEstimate: optimisticRoster.unreadEstimate
@@ -1199,17 +1270,29 @@ async function sendMessage() {
   appendMessageRow(newMsg);
 
   textarea.value = '';
-  if (approvalCheck) approvalCheck.checked = false;
+  // 送信で入力欄の高さを初期2行（min-height 84px）へ戻す（長文を送ったあと composer が高いまま残らない）
+  applyChatInputHeight(textarea);
 
   try {
-    const res = await apiPost(`/chat/channels/${currentChannelId}/messages`, {
-      messageText: text,
-      hasApprovalCard,
-      senderId: state.currentUser ? state.currentUser.id : undefined,
-      senderName: state.currentUser ? state.currentUser.name : undefined
-    });
+    let res;
+    if (files.length > 0) {
+      // 添付付き送信（multipart/form-data。本文は任意 caption。応答 data は { message, attachments, channel }）
+      const fd = new FormData();
+      if (text) fd.append('message', text);
+      files.forEach((f) => fd.append('files', f, f.name));
+      res = await apiPostForm(`/chat/channels/${currentChannelId}/attachments`, fd);
+    } else {
+      res = await apiPost(`/chat/channels/${currentChannelId}/messages`, {
+        messageText: text,
+        senderId: state.currentUser ? state.currentUser.id : undefined,
+        senderName: state.currentUser ? state.currentUser.name : undefined
+      });
+    }
 
-    const serverMsg = res.data || res.messageData || res.chatMessage || res.message;
+    // 添付ルートは data が { message, attachments, channel }（chat.controller.attachChatFiles の形）
+    const serverMsg = files.length > 0
+      ? (res.data?.message || res.message_data)
+      : (res.data || res.messageData || res.chatMessage || res.message);
     if (serverMsg && typeof serverMsg === 'object') {
       const list = messagesCache[currentChannelId];
       const idx = list.findIndex(m => m.id === tempId);
@@ -1220,9 +1303,11 @@ async function sendMessage() {
           senderName: serverMsg.sender_name || serverMsg.senderName || newMsg.senderName,
           senderAvatar: serverMsg.sender_avatar || serverMsg.senderAvatar || newMsg.senderAvatar || null,
           text: serverMsg.message || serverMsg.message_text || serverMsg.text || text,
-          hasApprovalCard: serverMsg.has_approval_card || serverMsg.hasApprovalCard || hasApprovalCard,
-          approved: serverMsg.is_approved || serverMsg.approved || false,
           createdAt: serverMsg.created_at || serverMsg.createdAt || newMsg.createdAt,
+          // 添付はサーバーが保存したメタ行（id 付き）で置き換える（ダウンロード・削除ボタンが有効になる）
+          attachments: files.length > 0 && Array.isArray(res.data?.attachments) && res.data.attachments.length > 0
+            ? res.data.attachments
+            : (newMsg.attachments || []),
           // サーバーが未読者名簿を返さない場合は楽観名簿を維持する（空で潰して「全員既読」化させない）
           unreaders: Array.isArray(serverMsg.unreaders) ? serverMsg.unreaders : (newMsg.unreaders || []),
           unreadIds: Array.isArray(serverMsg.unreadIds)
@@ -1239,6 +1324,14 @@ async function sendMessage() {
 
     const successMsg = (res && res.message) ? res.message : 'メッセージを送信しました';
     showToast(successMsg, 'success');
+
+    // 送信成功で添付をクリアする（失敗時は chips を残すので、そのまま再送できる）
+    if (files.length > 0) {
+      const fileInput = document.getElementById('chat-files');
+      if (fileInput) fileInput.value = '';
+      pendingFiles = [];
+      renderChatAttachChips();
+    }
   } catch (e) {
     showToast('メッセージの送信に失敗しました: ' + (e.message || ''), 'error');
     const list = messagesCache[currentChannelId];
@@ -1284,6 +1377,130 @@ function isNearBottom(el, threshold = 160) {
 }
 
 /**
+ * メッセージ行の添付欄HTML（📎 名前・サイズ・ダウンロード・削除）
+ * ダウンロードはメンバー・教務部・ADMIN が押せる（サーバー chat.service.getChatAttachmentForDownload と同一条件。
+ * メッセージを見られる人＝メンバーなので、表示側ではそのままボタンを出す）。
+ * 実体は保持期限 CHAT_FILE_RETENTION_DAYS（既定30日）で disk から消される＝fileRemovedAt の行はダウンロードを出さない。
+ * @param {Object} m メッセージ
+ * @returns {string} HTML文字列（添付なしは空）
+ */
+function chatAttachmentsHtml(m) {
+  const atts = Array.isArray(m.attachments) ? m.attachments : [];
+  if (atts.length === 0) return '';
+
+  const rows = atts.map((a) => {
+    const id = a.id || null;
+    const name = String(a.name || '添付ファイル');
+    const safe = escapeHTML(name);
+    const gone = Boolean(a.fileRemovedAt || a.file_removed_at);
+
+    let action;
+    if (!id) {
+      // 楽観行（送信応答待ち）。id が無いとダウンロード・削除できない
+      action = `<span class="ml-auto shrink-0 text-[10px] text-muted">送信中…</span>`;
+    } else if (gone) {
+      action = `<span class="ml-auto shrink-0 text-[10px] text-muted">保持期限切れ（実体は消去済み）</span>`;
+    } else {
+      action = `<button type="button" class="btn-secondary shrink-0 flex items-center gap-1 px-2 py-1 text-[11px] rounded"
+                 data-attachment-download="${escapeHTML(String(id))}"
+                 data-attachment-name="${safe}" data-msg-id="${escapeHTML(String(m.id))}"
+                 title="「${safe}」をこの端末に保存する">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i> ダウンロード
+          </button>`;
+    }
+
+    const del = (id && canDeleteChatAttachment(a))
+      ? `<button type="button" class="chat-attachment-delete btn-secondary shrink-0 flex items-center gap-1 px-2 py-1 text-[11px] rounded"
+           data-attachment-delete="${escapeHTML(String(id))}"
+           data-attachment-name="${safe}" data-msg-id="${escapeHTML(String(m.id))}"
+           aria-label="「${safe}」を削除（投稿者・教務部・管理者のみ）"
+           title="この添付を削除する（投稿者・教務部・管理者のみ）">
+        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> 削除
+      </button>`
+      : '';
+
+    return `<li class="attachment-item">
+        <i data-lucide="paperclip" class="w-3 h-3 shrink-0 text-accent"></i>
+        <span class="text-main truncate">${safe}</span>
+        <span class="text-muted shrink-0">${formatChatBytes(a.size)}</span>
+        ${action}${del}
+      </li>`;
+  }).join('');
+
+  return `<div class="attachment-block">
+      <p class="attachment-heading">
+        <i data-lucide="paperclip" class="w-3.5 h-3.5 text-accent"></i>
+        添付ファイル (${atts.length})
+      </p>
+      <ul class="attachment-list">${rows}</ul>
+    </div>`;
+}
+
+/**
+ * 添付のダウンロード（トークン付き GET /api/chat/attachments/:id でこの端末に保存。掲示版と同じ手順）
+ * 取得中はボタンを disabled にして連打を防ぐ
+ * @param {HTMLButtonElement} btn data-attachment-download を持つボタン
+ */
+async function downloadChatAttachment(btn) {
+  const id = btn.getAttribute('data-attachment-download');
+  const name = btn.getAttribute('data-attachment-name') || '添付ファイル';
+  if (!id) {
+    showToast('この添付にはファイル番号が記録されていないため、ダウンロードできません', 'warning');
+    return;
+  }
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    const { blob, filename } = await apiDownload(`/chat/attachments/${id}`);
+    if (!blob || blob.size === 0) {
+      showToast(`「${name}」は空のファイルでした`, 'warning');
+      return;
+    }
+    saveBlobAsFile(blob, filename || name);
+    showToast(`「${filename || name}」をこの端末に保存しました`, 'success');
+  } catch (err) {
+    console.warn('[Chat] 添付ダウンロード失敗:', err.message);
+    showToast(err.message || '添付ファイルをダウンロードできませんでした', 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/**
+ * 添付の削除（DELETE /api/chat/attachments/:id。実体＋メタ行。投稿者本人・教務部・ADMIN のみ）
+ * 該当行の添付欄だけ差分更新する（キャッシュの該当メタを落として描き直す）
+ * @param {HTMLButtonElement} btn data-attachment-delete を持つボタン
+ */
+async function deleteChatAttachment(btn) {
+  const id = btn.getAttribute('data-attachment-delete');
+  const name = btn.getAttribute('data-attachment-name') || '添付ファイル';
+  const msgId = btn.getAttribute('data-msg-id');
+  if (!id || btn.disabled) return;
+  if (!confirm(`【添付削除】\n「${name}」を削除しますか？\n（実体ファイルとメタ行が消え、この操作は元に戻せません）`)) return;
+
+  btn.disabled = true;
+  try {
+    const res = await apiDelete(`/chat/attachments/${id}`);
+    const list = messagesCache[currentChannelId] || [];
+    const msg = list.find((m) => String(m.id) === String(msgId));
+    if (msg && Array.isArray(msg.attachments)) {
+      msg.attachments = msg.attachments.filter((a) => String(a.id) !== String(id));
+      const row = findMessageRow(msg.id);
+      const block = row && row.querySelector ? row.querySelector('.attachment-block') : null;
+      if (block) {
+        block.outerHTML = chatAttachmentsHtml(msg);
+        refreshLucideIcons();
+      }
+    }
+    showToast(res?.message || `添付ファイル「${name}」を削除しました`, 'success');
+  } catch (err) {
+    console.warn('[Chat] 添付削除失敗:', err.message);
+    showToast(err.message || '添付ファイルを削除できませんでした', 'error');
+    btn.disabled = false;
+  }
+}
+
+/**
  * メッセージクリックを一元委譲する（描画ごとの再バインド・全体再描画を避ける）
  * @param {HTMLElement} container
  */
@@ -1292,22 +1509,23 @@ function bindMessageAreaEvents(container) {
   container.dataset.msgDelegated = '1';
 
   container.addEventListener('click', (e) => {
+    // 添付のダウンロード・削除は chips 側のボタン（行内 button なので本文ボタンより先に判定する）
+    const dl = e.target && e.target.closest ? e.target.closest('[data-attachment-download]') : null;
+    if (dl) {
+      downloadChatAttachment(dl);
+      return;
+    }
+    const del = e.target && e.target.closest ? e.target.closest('[data-attachment-delete]') : null;
+    if (del) {
+      deleteChatAttachment(del);
+      return;
+    }
+
     const btn = e.target && e.target.closest ? e.target.closest('[data-msg-id]') : null;
     if (!btn) return;
     const msgId = btn.getAttribute('data-msg-id');
 
-    if (btn.classList.contains('btn-approval-action')) {
-      const statusEl = document.getElementById(`approval-status-${msgId}`);
-      if (statusEl) {
-        statusEl.textContent = '✓ 承認完了';
-        statusEl.className = 'text-[10px] text-success-strong font-bold';
-        btn.classList.add('hidden');
-        showToast('承認処理を行いました', 'success');
-      }
-      apiPut(`/chat/messages/${msgId}/approve`, { approved: true }).catch(() => {});
-      const msg = (messagesCache[currentChannelId] || []).find((m) => String(m.id) === String(msgId));
-      if (msg) msg.approved = true;
-    } else if (btn.classList.contains('chat-cancel-btn')) {
+    if (btn.classList.contains('chat-cancel-btn')) {
       handleCancelMessage(msgId);
     } else if (btn.classList.contains('btn-show-unreaders')) {
       showUnreadersList(msgId);
@@ -1372,6 +1590,109 @@ function findMessageRow(msgId) {
 }
 
 /**
+ * 添付選択の検証（サーバー chat.service.attachFiles / upload.service と同一条件を code で先に弾く）
+ * 1回10件（config maxFilesPerUpload）、1件10MB（config maxFileSize）、拡張白名单（upload.service ALLOWED_EXTENSIONS）
+ * @param {Array<File>} files 選択されたファイル
+ * @returns {string|null} 拒否理由。通れば null
+ */
+function chatFilesRejectReason(files = []) {
+  if (files.length > CHAT_MAX_FILES) {
+    return `ファイルは1回につき${CHAT_MAX_FILES}個までです`;
+  }
+  for (const f of files) {
+    const ext = (f.name.match(/\.[^.]+$/) || [''])[0].toLowerCase();
+    if (!CHAT_ALLOWED_EXTENSIONS.includes(ext)) {
+      return `ファイル形式 "${ext || '拡張子なし'}" は許可されていません`;
+    }
+    if (f.size > CHAT_MAX_FILE_BYTES) {
+      return `「${f.name}」は10MBを超えています`;
+    }
+    if (f.size <= 0) {
+      return `「${f.name}」は空のファイルです`;
+    }
+  }
+  return null;
+}
+
+/** バイト数表示（掲示版 formatBytes と同じ書式） */
+function formatChatBytes(bytes = 0) {
+  if (bytes < 1024) return `${bytes} B`;
+  const k = bytes / 1024;
+  if (k < 1024) return `${k.toFixed(1)} KB`;
+  return `${(k / 1024).toFixed(1)} MB`;
+}
+
+/**
+ * 入力欄の高さを内容に合わせて決める（v3.2.2追加12・2026-12-05、追加15・2026-12-06）。
+ * 初期は CSS の min-height（2行分＝84px 锚）だけを使い、改行・長文では scrollHeight まで伸びる。
+ * CSS の max-height（130px 锚＝約3行）を超える内容是その高さで固定し、overflow-y:auto で内部スクロールする
+ * （高さが伸び続けないので送信ボタンは下揃えのまま、履歴エリアの縦幅を守れる）。
+ * 空になると min-height へクランプして初期2行へ戻る（inline height が初期行より小さく居残らない）。
+ * @param {HTMLTextAreaElement} ta
+ */
+function applyChatInputHeight(ta) {
+  if (!ta) return;
+  ta.style.height = 'auto';
+  const taCs = getComputedStyle(ta);
+  const maxPx = parseFloat(taCs.maxHeight) || 0;
+  const minPx = parseFloat(taCs.minHeight) || 0;
+  const want = ta.scrollHeight;
+  // 未描画（hidden パネ）では scrollHeight が 0 になるため inline height を置かない（CSS min-height に任せる）
+  if (want <= 0) {
+    ta.style.height = '';
+    return;
+  }
+  const grown = maxPx > 0 && want > maxPx ? maxPx : want;
+  ta.style.height = Math.max(minPx, grown) + 'px';
+}
+
+/**
+ * 送信待ち添付の chips 行を描画する（📎 ボタンの件数 badge と 📎 の title も一緒に更新）
+ * ※ chips の × で個別除去できる（hidden input の FileList は消せないため pendingFiles が正）
+ * ※ 常時表示のヒント行は置かない（UI十条9：添付上限と件数は 📎 の title と件数 badge で語る）
+ */
+function renderChatAttachChips() {
+  const listEl = document.getElementById('chat-attach-list');
+  const countEl = document.getElementById('chat-attach-count');
+  const btnEl = document.getElementById('chat-btn-attach');
+  if (!listEl) return;
+
+  listEl.innerHTML = pendingFiles.map((f, i) => `
+    <li class="chat-file-chip">
+      <i data-lucide="paperclip" class="w-3 h-3 text-accent shrink-0"></i>
+      <span class="truncate text-main">${escapeHTML(f.name)}</span>
+      <span class="text-muted shrink-0">${formatChatBytes(f.size)}</span>
+      <button type="button" class="chat-chip-remove shrink-0"
+              data-remove-chat-file="${i}"
+              aria-label="「${escapeHTML(f.name)}」を添付から外す" title="このファイルを添付から外す">&times;</button>
+    </li>`).join('');
+
+  if (countEl) {
+    countEl.textContent = String(pendingFiles.length);
+    countEl.classList.toggle('hidden', pendingFiles.length === 0);
+  }
+  if (btnEl) {
+    btnEl.title = pendingFiles.length === 0
+      ? 'ファイルを添付（1回10件・1件10MB）'
+      : `添付 ${pendingFiles.length} 件（送信で ${pendingFiles.length} 件を添付します・1回10件・1件10MB）`;
+    btnEl.classList.toggle('border-accent', pendingFiles.length > 0);
+  }
+  refreshLucideIcons();
+}
+
+/**
+ * 添付削除の権限（投稿者本人・教務部 (KYOMU/is_kyomu)・ADMIN。
+ * サーバー chat.service.deleteChatAttachment と同一条件。サーバーが 403 を返すので表示側で揃える）
+ * @param {Object} a 添付メタ
+ */
+function canDeleteChatAttachment(a) {
+  const myId = currentUserId();
+  if (myId && String(a.uploadedBy ?? a.uploaded_by ?? '') === String(myId)) return true;
+  const u = state.currentUser || {};
+  return u.role === 'ADMIN' || u.role === 'KYOMU' || u.is_kyomu === 1 || u.is_kyomu === true;
+}
+
+/**
  * メタ行HTML（アイコン・名前・年月日時間）
  * 相手の発言: 左から アイコン → 名前 → 年月日時間
  * 自分の発言: 右から アイコン → 名前 → 年月日時間（DOM 上は 年月日時間 → 名前 → アイコン）
@@ -1421,20 +1742,7 @@ function messageRowHtml(m) {
           : 'bg-surface text-main border border-main rounded-tl-none'
       }">
         <p class="whitespace-pre-wrap">${escapeHTML(m.text)}</p>
-
-        ${m.hasApprovalCard ? `
-          <div class="mt-3 pt-2.5 border-t border-divider flex flex-col gap-2">
-            <span class="text-[10px] font-bold text-accent-strong flex items-center gap-1">
-              <i data-lucide="check-square" class="w-3.5 h-3.5"></i> 承認・確認リクエスト
-            </span>
-            <div class="flex items-center gap-2">
-              <button class="btn-approval-action py-1 px-3 bg-success hover-success-strong text-main font-bold rounded text-[11px] transition-colors" data-msg-id="${m.id}" data-action="approve">
-                確認・承認する
-              </button>
-              <span class="text-[10px] opacity-80" id="approval-status-${m.id}">${m.approved ? '✓ 承認済み' : '未承認'}</span>
-            </div>
-          </div>
-        ` : ''}
+        ${chatAttachmentsHtml(m)}
       </div>
 
       <!-- 未読者・取り消しメニュー: 普段は隠し、コメントホバー時だけ吹き出しの下へ開く -->
@@ -1568,13 +1876,70 @@ function getDummyMessages(channelId) {
       senderId: 'kyomu01',
       senderName: '教務 主任',
       text: 'お疲れ様です。チャット機能の見直し・グループ削除および改行挙動の最適化が完了しました。',
-      hasApprovalCard: true,
-      approved: false,
       createdAt: new Date().toISOString(),
       unreaders: []
     }
   ];
 }
+
+/**
+ * テスト用スナップショット（UI テストが送信待ち添付・chips・composer の1行レイアウト・メッセージ行の添付欄を実測する）
+ * rect は getBoundingClientRect の px 実測（整数丸め）。taH/taScrollH/taClientH は offsetHeight/scrollHeight/clientHeight。
+ */
+window.__chatAttachSnap = () => {
+  const rect = (el) => {
+    if (!el) return null;
+    const b = el.getBoundingClientRect();
+    return {
+      x: Math.round(b.x), y: Math.round(b.y), left: Math.round(b.left), top: Math.round(b.top),
+      w: Math.round(b.width), h: Math.round(b.height),
+      bottom: Math.round(b.bottom), right: Math.round(b.right)
+    };
+  };
+  const btn = document.getElementById('chat-btn-attach');
+  const ta = document.getElementById('chat-input-message');
+  const send = document.querySelector('#chat-send-form button[type="submit"]');
+  const chipRow = document.getElementById('chat-attach-list');
+  const row = document.querySelector('.chat-composer-row');
+  const composer = document.querySelector('.chat-composer');
+  const chips = [...document.querySelectorAll('#chat-attach-list .chat-file-chip')];
+  const taCs = ta ? getComputedStyle(ta) : null;
+  return {
+    currentChannelId,
+    pending: pendingFiles.map((f) => ({ name: f.name, size: f.size })),
+    chips: chips.length,
+    chipNames: chips.map((el) => el.querySelector('span')?.textContent.trim() || ''),
+    chipH: chips.map((el) => rect(el).h),
+    chipW: chips.map((el) => rect(el).w),
+    attachTitle: btn ? btn.title : '',
+    taTitle: ta ? ta.title : '',
+    taPlaceholder: ta ? ta.placeholder : '',
+    sendTitle: send ? send.title : '',
+    // 常時表示のヒント行（Enter 案内）を置かない検証用（composer 内の span/div の数）
+    hintSpans: [...(composer ? composer.querySelectorAll('span,div') : [])]
+      .filter((el) => el.textContent.includes('Enterで送信')).length,
+    composerH: composer ? Math.round(composer.getBoundingClientRect().height) : 0,
+    chipDisplay: chipRow ? getComputedStyle(chipRow).display : '',
+    chipRowRect: rect(chipRow),
+    btnRect: rect(btn),
+    taRect: rect(ta),
+    sendRect: rect(send),
+    taH: ta ? ta.offsetHeight : 0,
+    taScrollH: ta ? ta.scrollHeight : 0,
+    taClientH: ta ? ta.clientHeight : 0,
+    taMaxH: taCs ? taCs.maxHeight : '',
+    taOverflowY: taCs ? taCs.overflowY : '',
+    rowW: row ? Math.round(row.getBoundingClientRect().width) : 0,
+    rowScrollW: row ? row.scrollWidth : 0,
+    rowClientW: row ? row.clientWidth : 0,
+    docScrollW: document.documentElement.scrollWidth,
+    countBadge: (document.getElementById('chat-attach-count') || {}).textContent || '',
+    attachItems: document.querySelectorAll('#chat-messages-container .attachment-item').length,
+    downloadBtns: document.querySelectorAll('#chat-messages-container [data-attachment-download]').length,
+    deleteBtns: document.querySelectorAll('#chat-messages-container [data-attachment-delete]').length,
+    directLinks: document.querySelectorAll('#chat-messages-container a[href*="/api/chat/attachments"]').length,
+  };
+};
 
 window.selectChatChannel = (channelId) => {
   if (channelId) {

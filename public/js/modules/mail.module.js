@@ -3,10 +3,14 @@
  * 左ペインにメールタイトルと日時、右ペインにメール本文（詳細）を表示する。
  * ボックスは4フォルダ（受信ボックス・送信ボックス・下書き・ごみ箱）。下書きは IMAP 下書きフォルダへ APPEND、
  * ごみ箱は IMAP の COPY + 削除フラグ + EXPUNGE と対応づけ、DB の folder 値 ('inbox'/'sent'/'drafts'/'trash') が正になる。
- * ヘッダーの「メール設定」ボタン（アイコンのみ）でメール設定メニュー（接続設定フォーム＋接続テスト）を開く。
- * 接続テストと結果パネルはメール設定メニュー内に置く（ヘッダーに接続テストボタンは無い）。
+ * 初期画面は常に通常のメール画面（一覧・閲覧）で、接続できない状態でも設定画面へ自動では切り替わらない。
+ * ヘッダーの「メール設定」ボタン（アイコンのみ）で、メール設定モーダル（#modal-container 内）を開く。
+ * モーダル内で「設定するアカウント」を選択し、そのアカウントの接続設定（ホスト・ポート・暗号化・フォルダ）を
+ * 編集・追加・削除する。接続テストと結果パネルもこのモーダル内に置く（ヘッダーに接続テストボタンは無い）。
  * ヘッダーの状態バッヂは「接続確認済み」「接続失敗」だけ出す（「設定保存済み（未接続確認）」バッヂは撤廃）。
- * パスワードはサーバー側で AES-256-GCM 暗号化保存され、ブラウザへは返されない。
+ * パスワードはサーバー側で AES-256-GCM 暗号化保存され、ブラウザへは平文も返されない。
+ *   → API は has_password (真偽) だけを出す。設定済みアカウントではパスワード欄を空欄のまま保存でき、
+ *     保存済み暗号文をそのまま据え置く（空欄で失われない / 入力があればその値で更新する）。
  */
 
 import { apiGet, apiPost, apiDelete } from '../api.js';
@@ -36,8 +40,9 @@ let listScrollTop = 0;   // 左一覧のスクロール位置（ページをAppe
 let olderFetching = false; // 過去分の読み込み中（スクロールの二重発火防止）
 // フォルダごとの選択中ID（受信・送信・下書き・ごみ箱で独立に覚え、タブ復帰で選択を失わない）
 let selectedIds = { inbox: null, sent: null, drafts: null, trash: null };
-let showSetupForm = true; // 初回は必ず入力フォームを表示
-let setupTargetId = null; // 設定フォームの編集対象 (null = 新規追加 / activeAccountId = 編集中)
+let settingsOpen = false;        // メール設定モーダルを開いているか (初期画面は常時メール一覧・閲覧)
+let setupTargetId = null;        // 設定モーダルの編集対象 (null = 新規追加 / アカウントID = 編集中)
+// (保存済みパスワードの有無は accounts[].has_password を見る。別変数を持たせないと最新値から外れる)
 let lastTest = null;      // 直近の接続テスト結果
 let testing = false;      // 接続テスト実行中（二重クリック防止）
 let fetching = false;     // 受信ボックスの取得中（二重クリック防止）
@@ -48,6 +53,8 @@ let syncing = false;      // フォルダのIMAP同期中（二重クリック�
 let savingDraft = false;  // 下書き保存中（二重クリック防止）
 let draftId = null;       // 新規作成モーダルが開いている下書きID (null = 新規作成)
 let acting = false;       // ごみ箱移動・復元・完全削除の実行中（二重クリック防止）
+let folderListResult = null; // 直近の IMAP フォルダ一覧 (設定フォームの結果パネル用。special-use と解決結果を含む)
+let folderListing = false;   // フォルダ一覧取得中（二重クリック防止）
 
 const PAGE_SIZE = 50; // 1ページで読む受信ボックスの件数 (一覧の無限スクロール = API limit)
 // 无限スクロールの裏先読み: viewport の下に常に PREFETCH_PAGES ページ分のバッファを維持する。
@@ -57,6 +64,9 @@ const PREFETCH_AHEAD_ROWS = PAGE_SIZE * PREFETCH_PAGES;
 const PREFETCH_TICK_MS = 40;         // 先読みループの1ステップ (スクロールイベントより軽い間隔)
 const PREFETCH_START_MS = 3200;      // 1ページ目が読み終わってから裏先読みを始める待ち時間 (1ページ目の表示を安定させてから読み進める)
 let prefetchStartAt = 0;             // 裏先読みを解禁する時刻 (1ページ目読み込み・アカウント/ボックス切替で再設定)
+// IMAP 过去分取得が失敗した（DNS / 接続 / ログイン）後の自動再試行のクールダウン (サーバー側失敗TTL 30秒と揃える)。
+// 失敗は「IMAP 側に過去分が無い」判定にはしない (inboxImapMore は null のまま。フッターは再試行ボタンを出す)
+const IMAP_RETRY_COOLDOWN_MS = 30000;
 
 /** 1ページ目が読めた時点で裏先読みを解禁する時刻を設定する (直後のスクロールは1ページ目をそのまま見せる) */
 function armPrefetch() {
@@ -90,6 +100,17 @@ function normalizeSelection(store) {
   }
 }
 
+/** ボックス（フォルダ）を切り替える。ボックスタブとヘッダーの下書きタブボタンで共通の動作（先頭行へ寄せる） */
+function switchFolder(next) {
+  if (!FOLDERS.includes(next)) return;
+  folder = next;
+  listScrollTop = 0; // ボックス切替は先頭へ（スクロール位置を引き継がない）
+  armPrefetch();     // 切替直後は1ページ目だけを見せてから裏先読みを始める (スクロールは即時読む)
+  const store = messagesByAccount[activeAccountId];
+  if (store) normalizeSelection(store);
+  renderMailView();
+}
+
 /** 表示中アカウントのページングストア (未初期化なら既定値で作る) */
 function ensureStore(accountId) {
   const store = messagesByAccount[accountId] || (messagesByAccount[accountId] = { inbox: [], sent: [], drafts: [], trash: [] });
@@ -98,8 +119,11 @@ function ensureStore(accountId) {
     if (typeof store[`${f}Total`] !== 'number') store[`${f}Total`] = store[f].length;
     if (store[`${f}HasMore`] !== true && store[`${f}HasMore`] !== false) store[`${f}HasMore`] = false;
   }
-  // inboxImapMore: IMAP 側にまだ未取得の受信過去分が残る (null = 未判定 / false = 尽きた・到達不能・上限到達)
+  // inboxImapMore: IMAP 側にまだ未取得の受信過去分が残る (null = 未判定 / false = 尽きた・上限到達)
+  // 到達不能（DNS / 接続 / ログイン失敗）は false にしない (past が残る可能性がある = null のまま再試行する)
   if (store.inboxImapMore !== true && store.inboxImapMore !== false) store.inboxImapMore = null;
+  // inboxImapRetryAt: IMAP 过去分取得の自動再試行を解禁する時刻 (失敗時は +IMAP_RETRY_COOLDOWN_MS。再試行ボタンは 0 にする)
+  if (typeof store.inboxImapRetryAt !== 'number') store.inboxImapRetryAt = 0;
   if (typeof store.inboxUnread !== 'number') store.inboxUnread = store.inbox.filter((m) => !m.is_read).length;
   if (store.loadingOlder !== true) store.loadingOlder = false;
   // counts: サーバーの 4フォルダ件数 (GET /api/mail/counts。タブ件数表示の正)
@@ -183,6 +207,20 @@ function canLoadOlder(store) {
   return store[`${folder}HasMore`] === true;
 }
 
+/** 一覧フッターの表示モード (null = 出さない / 'exhausted' = 真的に尽きた / 'retry' = IMAP 過去分が未取り込み) */
+function listFootMode(store) {
+  if (!store) return null;
+  const list = store[folder] || [];
+  if (!list.length) return null;
+  if (store.loadingOlder === true) return null; // ローダ行が末尾に出る
+  if (folder === 'inbox') {
+    if (store.inboxHasMore === true) return null;
+    // IMAP 側の残存が未判定 (null) は「なし」と断定しない (接続失敗。再試行ボタンを出す)
+    return store.inboxImapMore === null ? 'retry' : 'exhausted';
+  }
+  return store[`${folder}HasMore`] === true ? null : 'exhausted';
+}
+
 /** 一覧の1行高さ (px)。行が無ければ 0 (先読みウィンドウの計算用) */
 function rowHeightPx(listEl) {
   const rows = listEl.querySelectorAll('[data-mail-id]').length;
@@ -215,19 +253,30 @@ function setListLoader(listEl, on) {
   refreshLucideIcons(listEl);
 }
 
-/** 尽きた時の終了表示行 (#mail-list-foot) を一覧末尾に出す・消す */
-function setListFoot(listEl, show) {
+/** 尽きた時の終了表示行 (#mail-list-foot) を一覧末尾に出す・消す。mode は listFootMode の値 ('exhausted' | 'retry' | null) */
+const FOOT_EXHAUSTED_HTML = '<div id="mail-list-foot" class="py-2 text-center text-[10px] text-muted">これより過去のメールはありません</div>';
+const FOOT_RETRY_HTML = '<div id="mail-list-foot" class="py-2 flex items-center justify-center gap-2 text-[10px] text-muted">'
+  + '<span>過去のメールは未取り込み（IMAP に到達できない）</span>'
+  + '<button type="button" id="mail-older-retry-btn" class="btn-secondary py-1 px-2 text-[10px] shrink-0" title="IMAP へ過去のメールを再依頼します（接続が回復したら古いメールが一覧の下へ追加されます）">過去のメールを読む</button>'
+  + '</div>';
+
+function setListFoot(listEl, mode) {
   const existing = listEl.querySelector('#mail-list-foot');
-  if (!show) {
+  if (!mode) {
     if (existing) existing.remove();
     return;
   }
-  const text = 'これより過去のメールはありません';
+  const html = mode === 'retry' ? FOOT_RETRY_HTML : FOOT_EXHAUSTED_HTML;
   if (existing) {
-    existing.textContent = text;
+    if (mode === 'exhausted' && existing.querySelector('#mail-older-retry-btn') === null) {
+      existing.textContent = 'これより過去のメールはありません';
+      return;
+    }
+    existing.outerHTML = html;
+    refreshLucideIcons(listEl);
     return;
   }
-  listEl.insertAdjacentHTML('beforeend', `<div id="mail-list-foot" class="py-2 text-center text-[10px] text-muted">${text}</div>`);
+  listEl.insertAdjacentHTML('beforeend', html);
 }
 
 /** 过去分页の行だけを #mail-inbox-list の末尾に追記する (全面再描画・スクロール復帰・Animation 再発火をしない) */
@@ -247,13 +296,18 @@ function appendOlderRows(listEl, prevCount) {
 
 let prefetchScheduled = false;
 
+/** IMAP 过去分取得の自動再試行が解禁されるまで残る時間 (クールダウン中は >0、解禁済みは 0) */
+function imapRetryLeftMs(store) {
+  return Math.max(0, (store?.inboxImapRetryAt ?? 0) - Date.now());
+}
+
 /** viewport の下に PREFETCH_AHEAD_ROWS 件のバッファを維持するため、裏で1ページずつ読み進める (連続ループ) */
-function schedulePrefetch() {
+function schedulePrefetch(delayMs = PREFETCH_TICK_MS) {
   if (prefetchScheduled) return;
   prefetchScheduled = true;
   setTimeout(async () => {
     prefetchScheduled = false;
-    if (!account || account.needs_setup || showSetupForm || state.currentTab !== 'mail') return;
+    if (!account || account.needs_setup || isSettingsOpen() || state.currentTab !== 'mail') return;
     // 1ページ目が読めてから PREFETCH_START_MS は表示を止めない (1ページ目のスナップショットが揺れない)
     if (Date.now() < prefetchStartAt) {
       schedulePrefetch();
@@ -262,11 +316,18 @@ function schedulePrefetch() {
     const listEl = document.getElementById('mail-inbox-list');
     const store = ensureStore(activeAccountId || account.id);
     if (!listEl || store.loadingOlder) return;
-    // 受信箱は DB が尽きて IMAP 過去分が未判定 (null) の時、バッファが足りていても1回だけ IMAP を試す (尽きた表示を出す)
+    if (!canLoadOlder(store)) return;
+    // 受信箱は DB が尽きて IMAP 過去分が未判定 (null) の時、バッファが足りていても1回だけ IMAP を試す
     const probeImap = folder === 'inbox' && store.inboxImapMore === null && store.inboxHasMore !== true;
-    if (!canLoadOlder(store) || !(needsPrefetch(listEl) || probeImap)) return;
+    const cooldownMs = probeImap ? imapRetryLeftMs(store) : 0;
+    if (probeImap && cooldownMs > 0) {
+      // 到達不能で失敗した受信箱は40ms刻みで IMAP を叩かない (IMAP_RETRY_COOLDOWN_MS 後に自動再試行。フッターのボタンは即再試行)
+      schedulePrefetch(cooldownMs);
+      return;
+    }
+    if (!(needsPrefetch(listEl) || probeImap)) return;
     await loadOlderMessages(); // 読み終わると loadOlderMessages 側で残りのバッファを見て続行する
-  }, PREFETCH_TICK_MS);
+  }, Math.max(PREFETCH_TICK_MS, delayMs));
 }
 
 /**
@@ -293,8 +354,16 @@ async function loadOlderMessages() {
     // 受信箱は DB の履歴が尽きても IMAP 側に過去分が残っていれば、その古い1ページ分を取り込む
     if (folder === 'inbox' && store.inboxHasMore !== true && store.inboxImapMore !== false) {
       const older = await apiPost('/mail/inbox/older', { account_id: accountId, limit: PAGE_SIZE });
-      store.inboxImapMore = older.more === true;
-      if (older.capped === true) store.inboxImapMore = false; // IMAP 履歴の上限（サーバー側 IMAP_HISTORY_CAP）に達して打ち切り
+      if (older.ok === false) {
+        // IMAP に到達できない (DNS / 接続 / ログイン): 「過去分は無い」と断定しない。30秒後に自動再試行する (フッターのボタンで即再試行)
+        showToast(`過去のメールを取得できませんでした: ${older.error || 'IMAP に到達できません'}`, 'error');
+        store.inboxImapRetryAt = Date.now() + IMAP_RETRY_COOLDOWN_MS;
+      } else {
+        // サーバーの IDLE watch が「DB の後ろに IMAP の残存あり」と明言した時だけ true。未判定は null (尽きたとは断定しない)
+        store.inboxImapMore = older.imap_more === null ? null : older.imap_more === true;
+        if (older.capped === true) store.inboxImapMore = false; // IMAP 履歴の上限（サーバー側 IMAP_HISTORY_CAP）に達して打ち切り
+        store.inboxImapRetryAt = 0; // 成功でクールダウンを解く (次の过去页はすぐ読める)
+      }
     }
     const query = `/mail/messages?folder=${folder}&account_id=${encodeURIComponent(accountId)}&limit=${PAGE_SIZE}`
       + (cursor ? `&before=${encodeURIComponent(cursor.before)}&before_id=${encodeURIComponent(cursor.before_id)}` : '');
@@ -318,19 +387,24 @@ async function loadOlderMessages() {
     updateTabCounts();
   } catch (err) {
     showToast(`過去のメールを取得できませんでした: ${err.message}`, 'error');
-    // IMAP に到達できない（DNS / 接続 / ログイン）受信箱は過去分読み込みを打ち切り、表示は止めない
-    if (folder === 'inbox') store.inboxImapMore = false;
+    // IMAP に到達できない（DNS / 接続 / ログイン）受信箱は「尽きた」判定をしない (inboxImapMore は null のまま)。
+    // 自動再試行は IMAP_RETRY_COOLDOWN_MS 後、フッターの「過去のメールを読む」ボタンで即再試行できる。表示は止めない
+    if (folder === 'inbox') store.inboxImapRetryAt = Date.now() + IMAP_RETRY_COOLDOWN_MS;
   } finally {
     store.loadingOlder = false;
     olderFetching = false;
     const after = document.getElementById('mail-inbox-list');
     if (after) {
       setListLoader(after, false);
-      setListFoot(after, !canLoadOlder(store)); // 尽きた時だけ終了表示行を末尾へ戻す
+      setListFoot(after, listFootMode(store)); // 尽きた時と IMAP 过去分が未取り込みの時だけフッター行を末尾へ戻す
     }
-    // バッファが足りない限り裏で連続先読みする (50件単位の読み込み待ちをなくす)。DB尽きはIMAP過去分を1回試して尽きた表示を出す
+    // バッファが足りない限り裏で連続先読みする (50件単位の読み込み待ちをなくす)。DB尽きは IMAP 过去分を1回試す
     const probeImap = folder === 'inbox' && store.inboxImapMore === null && store.inboxHasMore !== true;
-    if (after && canLoadOlder(store) && (needsPrefetch(after) || probeImap)) schedulePrefetch();
+    const cooldownMs = probeImap ? imapRetryLeftMs(store) : 0;
+    if (after && canLoadOlder(store)) {
+      if (probeImap && cooldownMs > 0) schedulePrefetch(cooldownMs);
+      else if (needsPrefetch(after) || probeImap) schedulePrefetch();
+    }
   }
 }
 
@@ -422,6 +496,39 @@ function formatShort(value) {
   });
 }
 
+/** HTML メール本文らしきタグ列か（サーバー mail.transport.js の looksLikeHtml と同じ判定。text/plain の偶発的な "<...>" を誤検知しない） */
+function looksLikeHtmlBody(text) {
+  return /<\/?(?:html|body|p|div|span|a|img|table|tr|td|br|li|ul|ol|h[1-6]|font|style|script|meta|title|head|b|i|u|strong|em|pre|blockquote|hr|form|center)\b/i.test(String(text || ''));
+}
+
+/** HTML をプレーンテキストへ変換（サーバー htmlToText と同じ規則：script/style とコメントを捨てる、br とブロック境界は改行、他タグは除去、文字参照 decode） */
+function htmlBodyToText(html) {
+  const block = new Set(['p', 'div', 'li', 'ul', 'ol', 'table', 'tr', 'td', 'th', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'section', 'article', 'header', 'footer', 'body', 'html', 'form', 'pre', 'center', 'dt', 'dd', 'dl']);
+  const code = (n) => (Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : ' ');
+  const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", ndash: '-', mdash: '-', hellip: '...' };
+  let t = String(html || '')
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+    .replace(/<style[\s\S]*?(?:<\/style>|$)/gi, ' ')
+    .replace(/<script[\s\S]*?(?:<\/script>|$)/gi, ' ')
+    .replace(/<\/?[^>]*>/g, (tag) => {
+      const name = ((/^<\/?\s*([a-zA-Z0-9]+)/.exec(tag) || [])[1] || '').toLowerCase();
+      if (!name) return ' ';
+      if (name === 'br' || name === 'hr') return '\n';
+      return block.has(name) ? '\n' : ' ';
+    });
+  t = t.replace(/&#x([0-9a-f]+);/gi, (_, h) => code(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => code(parseInt(d, 10)))
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&(amp|lt|gt|quot|apos|ndash|mdash|hellip);/gi, (_, n) => named[n.toLowerCase()] ?? ' ');
+  return t.replace(/[ \t]+/g, ' ').replace(/[ \t]*\n[ \t]*/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** 表示用の本文（DB キャッシュの生HTML本文でもタグが面に出ない。サーバー側で既に除去済みのものはそのまま） */
+function displayBody(msg) {
+  const raw = String(msg?.body || '');
+  return (!msg?.html_stripped && looksLikeHtmlBody(raw)) ? htmlBodyToText(raw) : raw;
+}
+
 /** 未読件数（受信ボックスだけ。送信・下書き・ごみ箱は未読を数えない。読み込み済みページだけでなく全履歴の未読を使う） */
 function unreadCount() {
   const store = messagesByAccount[activeAccountId];
@@ -500,6 +607,11 @@ function headerHtml() {
     trash: 'ごみ箱の表示とDBキャッシュ・IMAPの削除フラグを消す（自動では再取得しない）',
   }[folder];
 
+  // 下書きタブボタン（「下書き保存」ボタンの真右。下書き表示中は受信ボックスへ戻すタブになる）
+  const folderTab = folder === 'drafts'
+    ? { label: '受信ボックス', icon: 'inbox' }
+    : { label: '下書き', icon: 'file-pen' };
+
   return `
     <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-surface-strong p-3 rounded-xl border border-divider">
       <div class="min-w-0">
@@ -512,8 +624,11 @@ function headerHtml() {
         <button type="button" id="mail-btn-compose" class="btn-primary shrink-0 flex items-center gap-1.5 font-bold" title="メールを新規に作成します（下書き保存と送信）">
           <i data-lucide="mail-plus" class="w-4 h-4"></i> 新規作成
         </button>
-        <button type="button" id="mail-save-draft-btn" class="btn-secondary shrink-0 flex items-center gap-1.5" title="作成中のメールを下書きとして保存します（IMAP の [Gmail]/Drafts へコピー）">
+        <button type="button" id="mail-save-draft-btn" class="btn-secondary shrink-0 flex items-center gap-1.5" title="作成中のメールを下書きとして保存します（IMAP の下書きフォルダへコピー）">
           <i data-lucide="file-pen" class="w-4 h-4"></i> 下書き保存
+        </button>
+        <button type="button" id="mail-btn-folder" class="btn-secondary shrink-0 flex items-center gap-1.5" aria-label="${folderTab.label}を表示します" title="${folderTab.label}を表示します">
+          <i data-lucide="${folderTab.icon}" class="w-4 h-4"></i> ${folderTab.label}
         </button>
         <button type="button" id="mail-btn-settings" class="icon-btn icon-btn-fixed border border-divider bg-surface shrink-0"
                 aria-label="メール設定（接続設定と接続テストを開く）" title="メール設定（接続設定・接続テスト）">
@@ -531,28 +646,41 @@ function headerHtml() {
     </div>`;
 }
 
-/** 初回（および変更時）のメールアドレス・パスワード入力フォーム */
-function setupFormHtml(prefillEmail) {
-  const configured = !!account && !account.needs_setup;
-  const prefillNote = prefillEmail
+/** メール接続設定フォーム (メール設定モーダル内。編集対象アカウントの保存値を初期表示する)
+ *  @param {Object|null} target 編集対象アカウント (null = 新規追加)
+ *  @param {string} prefillEmail メールアドレス未入力時の既定値 (ユーザー情報のメールアドレス) */
+function setupFormHtml(target, prefillEmail) {
+  const hasPassword = !!(target && !target.needs_setup && target.has_password);
+  const emailValue = target?.email_address || prefillEmail || '';
+  const prefillNote = emailValue
     ? '<span class="font-normal text-muted">（ユーザー情報に登録済み）</span>'
     : '<span class="font-normal text-muted">（未登録 / 手入力）</span>';
 
   return `
     <div class="card p-4">
       <h3 class="text-xs font-bold text-main mb-2 flex items-center gap-2">
-        <i data-lucide="mail-check" class="w-4 h-4 text-accent"></i> メール接続設定
+        <i data-lucide="mail-check" class="w-4 h-4 text-accent"></i>
+        ${target ? '接続設定の編集' : '接続設定の追加'}
+        ${target ? `<span class="font-normal text-muted truncate">（${escapeHTML(target.email_address || '')}）</span>` : ''}
       </h3>
       <form id="mail-setup-form" class="space-y-3">
         <div>
           <label for="mail-setup-email" class="block text-xs font-semibold text-soft mb-1">メールアドレス ${prefillNote}</label>
           <input type="email" id="mail-setup-email" class="input-field w-full p-2 text-xs rounded bg-surface border border-main text-main"
-                 value="${escapeHTML(prefillEmail || '')}" autocomplete="username" required>
+                 value="${escapeHTML(emailValue)}" autocomplete="username" required>
         </div>
         <div>
-          <label for="mail-setup-password" class="block text-xs font-semibold text-soft mb-1">メールパスワード</label>
+          <label for="mail-setup-password" class="block text-xs font-semibold text-soft mb-1">メールパスワード${hasPassword ? ' <span class="font-normal text-success-strong">（設定済み）</span>' : ''}</label>
+          ${hasPassword ? `
+          <div class="flex items-center gap-2 mb-1">
+            <span class="badge bg-success-soft text-success-strong border-success-soft shrink-0">保存済み・変更しない場合は空欄のままでOK</span>
+          </div>` : ''}
           <input type="password" id="mail-setup-password" class="input-field w-full p-2 text-xs rounded bg-surface border border-main text-main"
-                 autocomplete="new-password" placeholder="メールサービスのパスワード" required>
+                 autocomplete="new-password"
+                 placeholder="${hasPassword ? '変更する場合のみ入力（空欄なら保存済みのまま）' : 'メールサービスのパスワード'}"${hasPassword ? '' : ' required'}>
+          <p class="text-[10px] text-muted mt-1 leading-relaxed">${hasPassword
+            ? 'パスワードはサーバー側で AES-256-GCM 暗号化して保持するため、画面には表示・返却されません（空欄保存でも失われません）。'
+            : 'パスワードはサーバー側で AES-256-GCM 暗号化して保存し、ブラウザへは返しません。'}</p>
         </div>
         <details class="text-[11px] text-soft">
           <summary class="cursor-pointer py-1">上級設定（受信 / 送信サーバー・暗号化・フォルダ）※未入力なら自動</summary>
@@ -561,69 +689,86 @@ function setupFormHtml(prefillEmail) {
               <label for="mail-setup-imap-host" class="block text-[10px] font-semibold text-muted mb-1">受信サーバー (IMAP)</label>
               <input type="text" id="mail-setup-imap-host" name="mail-setup-imap-host" autocomplete="off" aria-label="受信サーバー名"
                      class="input-field w-full p-2 text-xs rounded bg-surface border border-main text-main"
-                     value="${escapeHTML(account?.imap_host || '')}" placeholder="例: imap.example.ac.jp">
+                     value="${escapeHTML(target?.imap_host || '')}" placeholder="例: imap.example.ac.jp">
             </div>
             <div>
               <label for="mail-setup-imap-port" class="block text-[10px] font-semibold text-muted mb-1">IMAP ポート</label>
               <input type="number" id="mail-setup-imap-port" name="mail-setup-imap-port" autocomplete="off" aria-label="IMAPポート"
                      class="input-field w-full p-2 text-xs rounded bg-surface border border-main text-main"
-                     value="${account?.imap_port ? String(account.imap_port) : ''}" placeholder="993">
+                     value="${target?.imap_port ? String(target?.imap_port) : ''}" placeholder="993">
             </div>
             <div>
               <label for="mail-setup-imap-tls" class="block text-[10px] font-semibold text-muted mb-1">IMAP 暗号化</label>
               <select id="mail-setup-imap-tls" name="mail-setup-imap-tls" autocomplete="off" aria-label="IMAP暗号化モード"
                       class="input-field w-full p-2 text-xs rounded bg-surface border border-main text-main">
-                <option value="none" ${tlsValue(account?.imap_tls) === 'none' ? 'selected' : ''}>暗号化なし</option>
-                <option value="starttls" ${tlsValue(account?.imap_tls) === 'starttls' ? 'selected' : ''}>STARTTLS</option>
-                <option value="tls" ${tlsValue(account?.imap_tls) === 'tls' ? 'selected' : ''}>TLS 直結</option>
+                <option value="none" ${tlsValue(target?.imap_tls) === 'none' ? 'selected' : ''}>暗号化なし</option>
+                <option value="starttls" ${tlsValue(target?.imap_tls) === 'starttls' ? 'selected' : ''}>STARTTLS</option>
+                <option value="tls" ${tlsValue(target?.imap_tls) === 'tls' ? 'selected' : ''}>TLS 直結</option>
               </select>
             </div>
             <div>
               <label for="mail-setup-imap-folder" class="block text-[10px] font-semibold text-muted mb-1">受信フォルダ</label>
               <input type="text" id="mail-setup-imap-folder" name="mail-setup-imap-folder" autocomplete="off" aria-label="受信フォルダ名"
                      class="input-field w-full p-2 text-xs rounded bg-surface border border-main text-main"
-                     value="${escapeHTML(account?.imap_folder || 'INBOX')}" placeholder="INBOX">
+                     value="${escapeHTML(target?.imap_folder || 'INBOX')}" placeholder="INBOX">
             </div>
             <div>
               <label for="mail-setup-smtp-host" class="block text-[10px] font-semibold text-muted mb-1">送信サーバー (SMTP)</label>
               <input type="text" id="mail-setup-smtp-host" name="mail-setup-smtp-host" autocomplete="off" aria-label="送信サーバー名"
                      class="input-field w-full p-2 text-xs rounded bg-surface border border-main text-main"
-                     value="${escapeHTML(account?.smtp_host || '')}" placeholder="例: smtp.example.ac.jp">
+                     value="${escapeHTML(target?.smtp_host || '')}" placeholder="例: smtp.example.ac.jp">
             </div>
             <div>
               <label for="mail-setup-smtp-port" class="block text-[10px] font-semibold text-muted mb-1">SMTP ポート</label>
               <input type="number" id="mail-setup-smtp-port" name="mail-setup-smtp-port" autocomplete="off" aria-label="SMTPポート"
                      class="input-field w-full p-2 text-xs rounded bg-surface border border-main text-main"
-                     value="${account?.smtp_port ? String(account.smtp_port) : ''}" placeholder="465">
+                     value="${target?.smtp_port ? String(target?.smtp_port) : ''}" placeholder="465">
             </div>
             <div>
               <label for="mail-setup-smtp-tls" class="block text-[10px] font-semibold text-muted mb-1">SMTP 暗号化</label>
               <select id="mail-setup-smtp-tls" name="mail-setup-smtp-tls" autocomplete="off" aria-label="SMTP暗号化モード"
                       class="input-field w-full p-2 text-xs rounded bg-surface border border-main text-main">
-                <option value="none" ${tlsValue(account?.smtp_tls) === 'none' ? 'selected' : ''}>暗号化なし</option>
-                <option value="starttls" ${tlsValue(account?.smtp_tls) === 'starttls' ? 'selected' : ''}>STARTTLS</option>
-                <option value="tls" ${tlsValue(account?.smtp_tls) === 'tls' ? 'selected' : ''}>TLS 直結</option>
+                <option value="none" ${tlsValue(target?.smtp_tls) === 'none' ? 'selected' : ''}>暗号化なし</option>
+                <option value="starttls" ${tlsValue(target?.smtp_tls) === 'starttls' ? 'selected' : ''}>STARTTLS</option>
+                <option value="tls" ${tlsValue(target?.smtp_tls) === 'tls' ? 'selected' : ''}>TLS 直結</option>
               </select>
             </div>
             <div>
               <label for="mail-setup-sent-folder" class="block text-[10px] font-semibold text-muted mb-1">送信済みフォルダ</label>
               <input type="text" id="mail-setup-sent-folder" name="mail-setup-sent-folder" autocomplete="off" aria-label="送信済みフォルダ名"
                      class="input-field w-full p-2 text-xs rounded bg-surface border border-main text-main"
-                     value="${escapeHTML(account?.sent_folder || 'Sent')}" placeholder="Sent">
+                     value="${escapeHTML(target?.sent_folder || 'Sent')}" placeholder="Sent">
+            </div>
+            <div>
+              <label for="mail-setup-draft-folder" class="block text-[10px] font-semibold text-muted mb-1">下書きフォルダ</label>
+              <input type="text" id="mail-setup-draft-folder" name="mail-setup-draft-folder" autocomplete="off" aria-label="下書きフォルダ名"
+                     class="input-field w-full p-2 text-xs rounded bg-surface border border-main text-main"
+                     value="${escapeHTML(target?.draft_folder || '')}" placeholder="[Drafts]">
+            </div>
+            <div>
+              <label for="mail-setup-trash-folder" class="block text-[10px] font-semibold text-muted mb-1">ごみ箱フォルダ</label>
+              <input type="text" id="mail-setup-trash-folder" name="mail-setup-trash-folder" autocomplete="off" aria-label="ごみ箱フォルダ名"
+                     class="input-field w-full p-2 text-xs rounded bg-surface border border-main text-main"
+                     value="${escapeHTML(target?.trash_folder || '')}" placeholder="[Trash]">
             </div>
             <div class="col-span-2">
               <label for="mail-setup-display" class="block text-[10px] font-semibold text-muted mb-1">差出人名（送信時の表示名）</label>
               <input type="text" id="mail-setup-display" name="mail-setup-display" autocomplete="username" aria-label="差出人名"
                      class="input-field w-full p-2 text-xs rounded bg-surface border border-main text-main"
-                     value="${escapeHTML(account?.display_name || '')}" placeholder="例: 山田 太郎">
+                     value="${escapeHTML(target?.display_name || '')}" placeholder="例: 山田 太郎">
             </div>
+            <div class="col-span-2">
+              <label class="block text-[10px] font-semibold text-muted mb-1">IMAP フォルダ一覧（このサーバーの実名）</label>
+              <button type="button" id="mail-btn-list-folders" class="btn-secondary py-2 px-4 text-xs shrink-0" title="現在の入力値で IMAP に LIST して下書き・ごみ箱・送信済みの実名を自動で埋めます（未入力なら自動設定のまま）">フォルダ一覧を取得</button>
+            </div>
+            <div class="col-span-2" id="mail-folder-slot"></div>
           </div>
         </details>
         <div class="flex items-center gap-2 pt-1">
           <button type="submit" class="btn-primary py-2 px-4 text-xs font-bold">接続設定を保存する</button>
           <button type="button" id="mail-btn-test-form" class="btn-secondary py-2 px-4 text-xs shrink-0" title="現在の入力値で IMAP / SMTP に実接続テストします（編集中のアカウントは成否を status へ記録します）">接続テスト</button>
-          ${configured ? '<button type="button" id="mail-btn-cancel-edit" class="btn-secondary py-2 px-4 text-xs">変更しない</button>' : ''}
-          ${configured ? '<button type="button" id="mail-btn-remove" class="btn-danger py-2 px-4 text-xs">設定を削除</button>' : ''}
+          ${target ? '<button type="button" id="mail-btn-cancel-edit" class="btn-secondary py-2 px-4 text-xs" title="選択しているアカウントのままにして入力内容を破棄します">選択に戻す</button>' : ''}
+          ${target ? '<button type="button" id="mail-btn-remove" class="btn-danger py-2 px-4 text-xs" title="このアカウントの接続設定とメール履歴を削除します">このアカウントの設定を削除</button>' : ''}
         </div>
       </form>
     </div>`;
@@ -683,10 +828,11 @@ function listHtml() {
 
   const items = list.map((m) => rowHtml(m)).join('');
 
-  // 最下部フッター: 読み込み中はローダ行、読み込むものが尽きた受信箱・送信ボックスは1行の終了表示
+  // 最下部フッター: 読み込み中はローダ行、真的に尽きた時だけ終了表示、IMAP 过去分が未取り込み（到達不能）は再試行ボタン
+  const footMode = listFootMode(store);
   const foot = store?.loadingOlder
     ? '<div id="mail-list-loader" class="py-2 flex items-center justify-center gap-1.5 text-[11px] text-muted"><i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i>過去のメールを読み込み中</div>'
-    : (canLoadOlder(store) ? '' : '<div id="mail-list-foot" class="py-2 text-center text-[10px] text-muted">これより過去のメールはありません</div>');
+    : (footMode === 'retry' ? FOOT_RETRY_HTML : (footMode === 'exhausted' ? FOOT_EXHAUSTED_HTML : ''));
 
   return `
     <div class="card p-3">
@@ -724,14 +870,14 @@ function detailHtml() {
     : `差出人: <span class="font-bold text-soft">${escapeHTML(msg.sender_name)}</span> &lt;${escapeHTML(msg.sender_email)}&gt;`;
   const datetimeLabel = msg.folder === 'drafts' ? '保存日時' : msg.folder === 'sent' ? '送信日時' : '受信日時';
 
-  // HTML専用メールはサーバー側でタグ除去しているため、その旨をbannerで示す
-  const htmlBanner = msg.html_stripped
+  // HTML専用メールはタグを除去して表示するため、その旨をbannerで示す（サーバー側 html_stripped、または DB キャッシュの生HTML本文を表示側で除去した時）
+  const htmlBanner = (msg.html_stripped || looksLikeHtmlBody(String(msg.body || '')))
     ? '<div class="mt-3 text-[10px] text-warning leading-tight">※ HTMLメールのため、タグを除去して表示しています。</div>'
     : '';
 
   // 本文はまだキャッシュされていない受信・ごみ箱メールは「読み込み中」プレースホルダ (selectMessage で遅延取得)
   const bodyInner = msg.body
-    ? escapeHTML(msg.body)
+    ? escapeHTML(displayBody(msg))
     : isOutbox
       ? '<span class="text-muted">本文がありません。</span>'
       : '<span class="text-muted">本文を読み込み中…</span>';
@@ -787,15 +933,15 @@ function detailHtml() {
   return `
     <div class="card p-4" id="mail-detail">
       <div class="flex items-start justify-between gap-3">
-        <h3 id="mail-detail-subject" class="text-sm font-bold text-main leading-relaxed">${escapeHTML(msg.subject)}</h3>
+        <h3 id="mail-detail-subject" class="text-sm font-bold text-main leading-relaxed min-w-0 break-words">${escapeHTML(msg.subject)}</h3>
         ${stateBadge}
       </div>
-      <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted">
-        <span>${who}</span>
-        <span id="mail-detail-datetime" class="font-mono">${datetimeLabel}: ${formatDateTime(msg.received_at)}</span>
+      <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted min-w-0 break-words">
+        <span class="min-w-0 break-words">${who}</span>
+        <span id="mail-detail-datetime" class="font-mono shrink-0">${datetimeLabel}: ${formatDateTime(msg.received_at)}</span>
       </div>
       ${htmlBanner}
-      <div id="mail-detail-body" class="mt-3 pt-3 border-t border-divider text-xs text-main leading-relaxed whitespace-pre-wrap">${bodyInner}</div>
+      <div id="mail-detail-body" class="mt-3 pt-3 border-t border-divider text-xs text-main leading-relaxed whitespace-pre-wrap break-words">${bodyInner}</div>
       ${attList}
       ${actionRow}
     </div>`;
@@ -839,7 +985,7 @@ function tabsHtml() {
     return `
       <button type="button" id="mail-tab-${f}" data-mail-folder="${f}" role="tab"
               aria-selected="${folder === f}" aria-controls="mail-box-area"
-              class="mail-tab-btn px-3 py-2 text-xs font-bold flex items-center gap-1.5${i > 0 ? ' border-l border-main' : ''}">
+              class="mail-tab-btn flex-1 min-w-0 justify-center px-3 py-2 text-xs font-bold flex items-center gap-1.5${i > 0 ? ' border-l border-main' : ''}">
         <i data-lucide="${FOLDER_META[f].icon}" class="w-3.5 h-3.5"></i> ${FOLDER_META[f].label} <span class="text-[10px] text-muted font-normal">全</span> <span class="text-[10px] text-muted font-normal" id="mail-${f}-count">${count}件</span>
       </button>`;
   }).join('');
@@ -856,7 +1002,7 @@ function boxHtml() {
     <div id="mail-box-area" role="tabpanel" aria-labelledby="mail-tab-${folder}">
       ${accountTabsHtml()}
       ${tabsHtml()}
-      <div class="grid grid-cols-1 lg:grid-cols-[minmax(280px,32%)_1fr] gap-4">
+      <div class="grid grid-cols-1 lg:grid-cols-[minmax(280px,32%)_minmax(0,1fr)] gap-4">
         ${listHtml()}
         ${detailHtml()}
       </div>
@@ -897,7 +1043,7 @@ function composeModalHtml() {
             </div>
             <p class="text-[10px] text-muted leading-relaxed">接続テスト済みの設定で送信サーバー（SMTP）へ送信し、送信ボックスに記録します。</p>
           </div>
-          <div class="modal-footer">
+          <div class="modal-footer justify-end gap-4">
             <button type="button" class="modal-close btn-secondary px-4 py-2 text-xs" title="閉じる">閉じる</button>
             <button type="button" id="mail-compose-save-draft-btn" class="btn-secondary px-4 py-2 text-xs" title="現在の入力を下書きとして保存（DBとIMAPの下書きフォルダへ）">下書き保存</button>
             <button type="submit" class="btn-primary px-4 py-2 text-xs font-bold" title="SMTPで送信する">送信する</button>
@@ -945,6 +1091,143 @@ function mountComposeModal() {
 function unmountComposeModal() {
   document.getElementById('mail-compose-modal')?.remove();
   composeTitleDefault = null;
+}
+
+/* ============================ メール設定モーダル ============================
+   画面（ビュー内領域）として出していた接続設定を #modal-container のモーダルへ移す。
+   通常メール画面のヘッダー「メール設定」ボタン（と未設定時の案内カード）で開き、
+   X / 背景クリック / ESC / 「閉じる」で元のメール画面へ戻る。
+   モーダル内で「設定するアカウント」を chips で選び、そのアカウントの保存値を
+   フォームへ流し込み、保存・接続テスト・削除も選択中アカウントに紐づける。 */
+
+/** 設定モーダルの outerHTML (アカウント選択 chips + 接続設定フォーム + 接続テスト結果) */
+function settingsModalHtml() {
+  const target = findSetupTarget(setupTargetId);
+  const prefill = account?.email_address || state.currentUser?.email || '';
+  return `
+    <div id="mail-settings-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="mail-settings-title">
+      <div class="modal-card" style="max-width: 52rem; width: min(52rem, 96vw);">
+        <div class="modal-header">
+          <h3 id="mail-settings-title" class="modal-title"><i data-lucide="settings" class="w-5 h-5 text-accent"></i> メール設定</h3>
+          <button type="button" class="modal-close modal-close-x" id="mail-btn-close-settings" aria-label="閉じる" title="閉じる">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+        <div class="modal-body space-y-3">
+          <div>
+            <h4 class="text-xs font-semibold text-soft mb-1.5">設定するアカウント</h4>
+            <div id="mail-settings-accounts" class="flex flex-wrap gap-2" role="tablist" aria-label="設定するアカウントの選択">
+              ${settingsAccountChipsHtml(target)}
+            </div>
+            <p class="text-[10px] text-muted mt-1.5 leading-relaxed">
+              アカウントを選ぶと、ホスト・ポート・暗号化方式・ユーザー名などの設定値がそのアカウントの保存値に切り替わり、保存先も選択中のアカウントになります。
+              「＋ 新規追加」で別のアカウントを登録できます。
+            </p>
+          </div>
+          <div id="mail-settings-form-slot">${setupFormHtml(target, prefill)}</div>
+          <div id="mail-test-slot" style="display:contents">${testResultHtml(lastTest)}</div>
+        </div>
+        <div class="modal-footer justify-end gap-4">
+          <button type="button" class="modal-close btn-secondary px-4 py-2 text-xs" title="閉じてメール画面へ戻ります">閉じる</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+/** 設定対象アカウントの chips（保存済みアカウント + 新規追加）。選択中は aria-selected=true */
+function settingsAccountChipsHtml(target) {
+  const list = accounts.filter((a) => !a.needs_setup);
+  const chips = list.map((a) => {
+    const active = !!target && a.id === target.id;
+    const pass = a.has_password
+      ? '<span class="badge bg-success-soft text-success-strong border-success-soft shrink-0">パスワード設定済み</span>'
+      : '<span class="badge bg-surface-strong text-muted border-divider shrink-0">パスワード未設定</span>';
+    const status = a.status === 'VERIFIED'
+      ? '<span class="badge bg-success-soft text-success-strong border-success-soft shrink-0">接続確認済み</span>'
+      : a.status === 'FAILED'
+        ? '<span class="badge bg-danger-soft text-danger-strong border-danger-soft shrink-0">接続失敗</span>'
+        : '<span class="badge bg-surface-strong text-muted border-divider shrink-0">未確認</span>';
+    return `
+      <button type="button" role="tab" class="mail-settings-acct-btn" data-mail-settings-account="${escapeHTML(a.id)}"
+              aria-selected="${active}" title="${escapeHTML(a.email_address)} の接続設定を編集します">
+        <i data-lucide="mail" class="w-3.5 h-3.5"></i>
+        <span class="font-bold truncate max-w-[14rem]">${escapeHTML(a.email_address)}</span>
+        ${pass}${status}
+      </button>`;
+  }).join('');
+
+  const addChip = `
+    <button type="button" role="tab" class="mail-settings-acct-btn" data-mail-settings-account="__new__"
+            aria-selected="${!target}" title="新しいアカウントの接続設定を追加します">
+      <i data-lucide="plus" class="w-3.5 h-3.5"></i><span class="font-bold">新規追加</span>
+    </button>`;
+
+  return list.length ? `${chips}${addChip}` : addChip;
+}
+
+/** 設定モーダルを #modal-container（body 直下）へ常設マウントする。開いている時は中身を作り直さない */
+function mountSettingsModal() {
+  const host = document.getElementById('modal-container') || document.body;
+  const existing = document.getElementById('mail-settings-modal');
+  if (existing) {
+    if (existing.parentElement !== host) host.appendChild(existing);
+    return existing;
+  }
+  host.insertAdjacentHTML('beforeend', settingsModalHtml());
+  refreshLucideIcons();
+  return document.getElementById('mail-settings-modal');
+}
+
+/** モーダル内のアカウント選択 chips とフォームを、選択中のアカウントに合わせて作り替える */
+function renderSettingsModalBody() {
+  const modal = document.getElementById('mail-settings-modal');
+  if (!modal) return;
+  // 選択中IDがアカウント一覧から消れていたら「新規追加」側へ戻す (削除直後など)
+  if (setupTargetId && !findSetupTarget(setupTargetId)) setupTargetId = null;
+  const target = findSetupTarget(setupTargetId);
+  const chips = modal.querySelector('#mail-settings-accounts');
+  const slot = modal.querySelector('#mail-settings-form-slot');
+  if (chips) chips.innerHTML = settingsAccountChipsHtml(target);
+  if (slot) slot.innerHTML = setupFormHtml(target, account?.email_address || state.currentUser?.email || '');
+  const testSlot = modal.querySelector('#mail-test-slot');
+  if (testSlot) testSlot.innerHTML = testResultHtml(lastTest);
+  // IMAP フォルダ一覧パネルは上級設定欄（フォームslot）の中にあるため、作り替えだけでは消える。
+  // 直近の取得結果 (folderListResult) をスロットへ戻して表示を維持する（保存・読み直しでも一覧を残す）
+  renderFolderSlot();
+  refreshLucideIcons();
+}
+
+/** 設定対象IDからアカウントを引く (null = 新規追加) */
+function findSetupTarget(id) {
+  if (!id || id === '__new__') return null;
+  return accounts.find((a) => a.id === id && !a.needs_setup) || null;
+}
+
+/** メール設定モーダルを開く。targetId 省略時は表示中アカウント、無ければ新規追加 */
+function openSettingsModal(targetId = undefined) {
+  settingsOpen = true;
+  if (targetId === null) setupTargetId = null;
+  else if (typeof targetId === 'string') setupTargetId = targetId;
+  else setupTargetId = account && !account.needs_setup ? account.id : null;
+  folderListResult = null;
+  mountSettingsModal();
+  renderSettingsModalBody();
+  openModal('mail-settings-modal');
+}
+
+/** メール設定モーダルを閉じる（元のメール画面へ戻る）。未入力の編集状態を破棄する */
+function closeSettingsModal() {
+  settingsOpen = false;
+  setupTargetId = null;
+  folderListResult = null;
+  closeModal('mail-settings-modal');
+  document.getElementById('mail-settings-modal')?.remove();
+}
+
+/** メール設定モーダルが開いているか（モーダル操作中は裏先読みを止め、一覧の描画を安定させる） */
+function isSettingsOpen() {
+  const modal = document.getElementById('mail-settings-modal');
+  return settingsOpen && !!modal && !modal.classList.contains('hidden');
 }
 
 /** 暗号化モードの日本語表示 */
@@ -996,10 +1279,11 @@ function testResultHtml(t) {
     </div>`;
 }
 
-/** フォームの現在値（メール設定メニュー内の接続テスト用ペイロード。編集中のアカウントは account_id を添える） */
+/** フォームの現在値（メール設定モーダル内の接続テスト用ペイロード。編集中のアカウントは account_id を添える） */
 function formProbePayload() {
-  const root = document.getElementById(VIEW_ID);
-  const get = (id) => root?.querySelector(`#${id}`)?.value ?? '';
+  // フォームは #modal-container のメール設定モーダル内に置かれる (旧実装は #view-mail 内)
+  const scope = document.getElementById('mail-settings-modal') || document;
+  const get = (id) => scope.querySelector(`#${id}`)?.value ?? '';
   const payload = {
     email_address: get('mail-setup-email'),
     password: get('mail-setup-password'),
@@ -1038,18 +1322,127 @@ async function runConnectionTest(body = {}) {
       smtp_port: res.smtp_port,
       checked_at: res.checked_at,
     };
-    if (res.account) account = res.account;
-    // ヘッダーの状態バッヂと設定メニュー直下の結果パネルだけ差し替える（フォームの入力値は作り替えない）
+    if (res.account) {
+      // 表示中のアカウントだけでなく accounts 一覧の該当行も追従させる。
+      // 一覧を直さないと、ヘッダーのバッヂだけ「接続失敗」へ替わって
+      // 設定モーダルの chips（accounts[].status を読む）が「未確認」のまま残り続ける
+      const idx = accounts.findIndex((a) => a.id === res.account.id);
+      if (idx >= 0) accounts[idx] = res.account;
+      account = res.account;
+    }
+    // ヘッダーの状態バッヂと、メール設定モーダル内の結果パネルだけ差し替える（フォームの入力値は作り替えない）
     refreshHeaderStatus();
+    // chips も状態バッヂを追従させる（フォーム slot は作り替えないので入力値はそのまま残る）
+    const chipHost = document.querySelector('#mail-settings-modal #mail-settings-accounts');
+    if (chipHost) {
+      chipHost.innerHTML = settingsAccountChipsHtml(findSetupTarget(setupTargetId));
+      refreshLucideIcons();
+    }
     const slot = document.getElementById('mail-test-slot');
     if (slot) slot.innerHTML = testResultHtml(lastTest);
-    else renderMailView();
+    else if (settingsOpen) renderSettingsModalBody();
     refreshLucideIcons();
     showToast(res.message, res.status === 'VERIFIED' ? 'success' : 'warning');
   } catch (err) {
     showToast(`接続テストを実行できません: ${err.message}`, 'error');
   } finally {
     testing = false;
+  }
+}
+
+/** 上級設定のフォルダ欄 (IMAP 実名を入れる欄) と表示名 */
+const FOLDER_PICK_LABEL = {
+  'mail-setup-draft-folder': '下書き',
+  'mail-setup-trash-folder': 'ごみ箱',
+  'mail-setup-sent-folder': '送信済み',
+};
+
+/** IMAP フォルダ一覧パネル (発見した実名と下書き・ごみ箱・送信済みの解決結果。ボタンで上級設定欄へ実名を埋める) */
+function folderListHtml(r) {
+  if (!r) return '';
+  if (r.error) {
+    // 到達不能・一覧取得失敗: 欄を作らない (自動解決は次回同期の再試行へ譲る)。手動で実名を書くことはできる
+    return `<p class="text-[10px] text-danger-strong mt-1">IMAP フォルダ一覧が取れません: ${escapeHTML(r.error)}（上級設定の各フォルダ欄にこのサーバーの実名を入力してください）</p>`;
+  }
+
+  const pickButtons = (name) => ['mail-setup-draft-folder', 'mail-setup-trash-folder', 'mail-setup-sent-folder']
+    .map((fieldId) => `<button type="button" class="btn-secondary py-1 px-2 text-[10px] shrink-0"
+             data-mail-set-folder="${fieldId}" data-mail-folder-name="${escapeHTML(name)}">${FOLDER_PICK_LABEL[fieldId]}</button>`)
+    .join('');
+
+  const resolvedRows = ['drafts', 'trash', 'sent'].map((kind) => {
+    const fieldId = kind === 'drafts' ? 'mail-setup-draft-folder' : kind === 'trash' ? 'mail-setup-trash-folder' : 'mail-setup-sent-folder';
+    const r2 = r.resolved?.[kind] || {};
+    const sourceLabel = r2.source === 'configured' ? '設定欄' : r2.source === 'special' ? 'special-use' : r2.source === 'candidate' ? '名前照合' : '未作成';
+    const badge = r2.source === 'missing'
+      ? '<span class="badge bg-surface-strong text-danger-strong border-divider shrink-0">未作成（保存時に自動作成）</span>'
+      : `<span class="badge bg-surface-strong text-soft border-divider shrink-0">${sourceLabel}</span>`;
+    return `
+      <div class="flex items-center justify-between gap-2 py-1">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="text-[10px] font-bold text-main shrink-0">${FOLDER_PICK_LABEL[fieldId]}</span>
+          <span class="text-[10px] font-mono text-main truncate">${escapeHTML(r2.name || '')}</span>
+          ${badge}
+        </div>
+        <button type="button" class="btn-secondary py-1 px-2 text-[10px] shrink-0"
+                data-mail-set-folder="${fieldId}" data-mail-folder-name="${escapeHTML(r2.name || '')}">この名前を使う</button>
+      </div>`;
+  }).join('');
+
+  const rows = (r.folders ?? []).map((f) => `
+    <div class="flex items-center justify-between gap-2 py-1">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="text-[10px] font-mono text-main truncate">${escapeHTML(f.name)}</span>
+        ${f.special ? `<span class="badge bg-info-soft text-info-strong border-info-soft shrink-0">${escapeHTML(f.special)}</span>` : ''}
+      </div>
+      <div class="flex items-center gap-1 shrink-0">${pickButtons(f.name)}</div>
+    </div>`).join('');
+
+  return `
+    <p class="text-[10px] text-muted mt-1">${escapeHTML(r.message || '')}（${escapeHTML(r.imap_host || '')}:${r.imap_port}）</p>
+    <div class="border border-divider rounded p-2 mt-1">${resolvedRows}</div>
+    <div class="mt-2 max-h-48 overflow-y-auto border border-divider rounded p-2">${rows}</div>`;
+}
+
+/** 結果パネルをスロットへ差し込む (フォームの入力値は作り替えない) */
+function renderFolderSlot() {
+  const slot = document.getElementById('mail-folder-slot');
+  if (!slot) return;
+  slot.innerHTML = folderListHtml(folderListResult);
+}
+
+/**
+ * IMAP フォルダ一覧取得 (LIST "" "*")。フォーム値で接続し、下書き・ごみ箱・送信済みの実名を自動で欄へ埋める。
+ * special-use (\Drafts 等) や既知名 ([Gmail]/Drafts, .Drafts, Trash…) を見つけた場合だけ欄を書く。
+ */
+async function runFolderList() {
+  if (folderListing) return;
+  const payload = formProbePayload();
+  payload.draft_folder = document.getElementById('mail-setup-draft-folder')?.value ?? '';
+  payload.trash_folder = document.getElementById('mail-setup-trash-folder')?.value ?? '';
+  folderListing = true;
+  showToast('IMAP フォルダ一覧を取得しています…', 'info');
+  try {
+    const res = await apiPost('/mail/folders', payload);
+    folderListResult = res;
+    renderFolderSlot();
+    refreshLucideIcons();
+    const filled = [];
+    for (const [kind, fieldId] of [['drafts', 'mail-setup-draft-folder'], ['trash', 'mail-setup-trash-folder'], ['sent', 'mail-setup-sent-folder']]) {
+      const r2 = res.resolved?.[kind];
+      const field = document.getElementById(fieldId);
+      if (r2?.auto && r2.name && field && field.value !== r2.name) {
+        field.value = r2.name;
+        filled.push(`${FOLDER_PICK_LABEL[fieldId]}=${r2.name}`);
+      }
+    }
+    showToast(filled.length ? `フォルダ実名を自動で埋めました: ${filled.join(' / ')}（上級設定で確認して保存）` : res.message, 'success');
+  } catch (err) {
+    folderListResult = { error: err.message, folders: [], resolved: {} };
+    renderFolderSlot();
+    showToast(`フォルダ一覧が取れません: ${err.message}`, 'warning');
+  } finally {
+    folderListing = false;
   }
 }
 
@@ -1103,7 +1496,9 @@ async function performFolderSync() {
     // サーバーが IMAP からの取り込みとDB保存を済ませる (ack で追加件数と総件数を返す) → 1ページ目をDBから読み直す
     const res = await requestMailSocket('mail:sync_folder', { account_id: accountId, folder });
     if (!res?.success) {
-      showToast(res?.message || '同期に失敗しました。', 'warning');
+      // フォルダ名がこのサーバーの実名と違う場合は上級設定で変えられる（IMAP のフォルダ名はサーバーごとに違う）
+      const hint = `${FOLDER_META[folder].label}のIMAPフォルダ名は上級設定の「${folder === 'drafts' ? '下書き' : folder === 'trash' ? 'ごみ箱' : '送信済み'}フォルダ」で変えられます`;
+      showToast(res?.message ? `${res.message} ${hint}` : '同期に失敗しました。', 'warning');
       return;
     }
     const store = ensureStore(accountId);
@@ -1222,7 +1617,9 @@ export async function applyMailSocketUpdate(payload) {
   // 表示中なら一覧カードの中身だけを差し替える (全面再描画・スクロール復帰・アイコン再描画をしない)
   const root = document.getElementById(VIEW_ID);
   const listBox = root ? root.querySelector('#mail-inbox-list') : null;
-  if (listBox && folder === folderKey && !showSetupForm && state.currentTab === 'mail') {
+  // 表示中なら一覧カードの中身だけを差し替える (全面再描画・スクロール復帰・アイコン再描画をしない)。
+  // 設定モーダルを開いていても通常画面の一覧は常時描画されているので、更新はそのまま反映する
+  if (listBox && folder === folderKey && state.currentTab === 'mail') {
     const tmp = document.createElement('div');
     tmp.innerHTML = listHtml();
     const fresh = tmp.querySelector('#mail-inbox-list');
@@ -1309,6 +1706,11 @@ window.__mailSnap = (snapAccount = null) => {
       inboxImapMore: store.inboxImapMore ?? null,
       canLoadOlder: canLoadOlder(store),
       loadingOlder: store.loadingOlder === true,
+      // 一覧フッターの表示モード ('exhausted' = 尽きた / 'retry' = IMAP 过去分が未取り込み) と自動再試行の残り時間
+      footMode: listFootMode(store),
+      imapRetryMs: imapRetryLeftMs(store),
+      imapRetryCooldownMs: IMAP_RETRY_COOLDOWN_MS,
+      imapRetryBtn: !!document.getElementById('mail-older-retry-btn'),
       oldest: last ? `${last.received_at}+${last.id}` : null,
       scrollTop: listScrollTop,
       // 裏先読み (viewport の下に PREFETCH_PAGES ページ分のバッファを維持する) の実測値
@@ -1337,10 +1739,44 @@ window.__mailSnap = (snapAccount = null) => {
   accounts: accounts.filter((a) => !a.needs_setup).map((a) => ({
     id: a.id,
     email: a.email_address,
+    // 保存済みパスワードの有無 (サーバーが返す真偽だけ。平文は返らない) と接続確認状態
+    has_password: a.has_password === true,
+    status: a.status || null,
     unread: typeof messagesByAccount[a.id]?.inboxUnread === 'number'
       ? messagesByAccount[a.id].inboxUnread
       : (messagesByAccount[a.id]?.inbox || []).filter((m) => !m.is_read).length,
   })),
+  // メール設定モーダル（#modal-container・body 直下）の状態。
+  // 通常メール画面 (#view-mail) を見ても中身が見えないため、UI 検証はこちらを実測する。
+  settings: (() => {
+    const modal = document.getElementById('mail-settings-modal');
+    if (!modal) return { mounted: false, open: false, targetId: setupTargetId, chips: [] };
+    const chips = [...modal.querySelectorAll('#mail-settings-accounts [data-mail-settings-account]')].map((b) => ({
+      value: b.getAttribute('data-mail-settings-account'),
+      selected: b.getAttribute('aria-selected') === 'true',
+      text: (b.textContent || '').replace(/\s+/g, ' ').trim(),
+    }));
+    const target = findSetupTarget(setupTargetId);
+    return {
+      mounted: true,
+      open: settingsOpen && !modal.classList.contains('hidden'),
+      hidden: modal.classList.contains('hidden'),
+      host: modal.parentElement?.id || null, // #modal-container（タブビュー内ではない）こと
+      targetId: setupTargetId,
+      targetEmail: target?.email_address || null,
+      targetHasPassword: !!(target && target.has_password),
+      chips,
+      chipCount: chips.length,
+      hasForm: !!modal.querySelector('#mail-setup-form'),
+      formTitle: (modal.querySelector('#mail-settings-form-slot h3')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      email: modal.querySelector('#mail-setup-email')?.value ?? '',
+      passwordRequired: modal.querySelector('#mail-setup-password')?.required === true,
+      passwordPlaceholder: modal.querySelector('#mail-setup-password')?.getAttribute('placeholder') || '',
+      savedBadge: (modal.querySelector('#mail-settings-form-slot .badge')?.textContent || '').trim(),
+      testText: (modal.querySelector('#mail-test-slot')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      folderSlotText: (modal.querySelector('#mail-folder-slot')?.textContent || '').replace(/\s+/g, ' ').trim(),
+    };
+  })(),
   };
 };
 
@@ -1369,7 +1805,8 @@ async function openComposeReply(mode, msg) {
     msg.body_requested = true;
     await loadLazyBody(msg);
   }
-  const quote = String(msg.body || '').split('\n').map((l) => (l ? `> ${l}` : '>')).join('\n');
+  const quoteBody = displayBody(msg);
+  const quote = String(quoteBody || '').split('\n').map((l) => (l ? `> ${l}` : '>')).join('\n');
   const dateText = String(msg.received_at ?? '').slice(0, 10) || '（日時不明）';
   const baseSubject = String(msg.subject || '').replace(/^(Re|Fwd):\s*/i, '').replace(/\s*\[[^\]]*\]\s*$/, '').trim();
   const selfEmail = String(account.email_address || state?.currentUser?.email || '').toLowerCase();
@@ -1556,15 +1993,15 @@ export async function loadMailData() {
       normalizeSelection(store);
       // 4フォルダ件数をサーバーの全件数へ追従させる (タブ件数表示の正)
       await refreshCounts(activeAccountId);
-      // 設定済みならボックスを表示（ページ再読み込み後は showSetupForm が初期値 true のため必ず落とす）
-      showSetupForm = false;
+      // 設定モーダルを開いていて、編集中アカウントが読み直された分へ追従する (has_password 等の最新値)
+      // (setupTargetId の無効化は renderSettingsModalBody 側で行う)
+      if (settingsOpen) renderSettingsModalBody();
     } else {
       account = accounts[0] || null;
       activeAccountId = null;
       messagesByAccount = {};
       folder = 'inbox';
       selectedIds = { inbox: null, sent: null, drafts: null, trash: null };
-      showSetupForm = true;
     }
 
     renderMailView();
@@ -1579,7 +2016,10 @@ export async function loadMailData() {
   }
 }
 
-/** メールタブの描画 */
+/** メールタブの描画。
+ *  初期画面は常に通常のメール画面（ボックス＝一覧・閲覧）で、接続設定は #modal-container の
+ *  メール設定モーダル内に置く。未設定でも自動で設定画面へ切り替わらず、通常画面の案内から
+ *  「メール設定…」を開く導線だけを出す。 */
 function renderMailView() {
   const root = document.getElementById(VIEW_ID);
   if (!root) return;
@@ -1587,24 +2027,27 @@ function renderMailView() {
   const configured = accounts.some((a) => !a.needs_setup);
   const parts = [headerHtml()];
 
-  if (configured && !showSetupForm) {
+  if (configured) {
     parts.push(boxHtml());
   } else {
-    // 接続テスト結果はメール設定メニュー（設定フォーム）の直下に出す。受信箱面には出さない
-    const prefill = account?.email_address || account?.suggested_email || state.currentUser?.email || '';
-    parts.push(setupFormHtml(prefill));
-    parts.push('<div id="mail-test-slot" style="display:contents">' + testResultHtml(lastTest) + '</div>');
+    // 未設定: 通常画面の案内 (設定モーダルへ開くボタンだけを出す。入力フォームはビュー内に置かない)
+    parts.push(unconfiguredHtml());
   }
 
   root.innerHTML = parts.join('');
   refreshLucideIcons();
   updateMailUnreadBadge();
   updateTabCounts();
-  // 新規作成モーダルは #modal-container 側で保持する（タブビュー内に置くと fixed が包含ボックスに制限される）
-  if (configured && !showSetupForm) mountComposeModal();
+  // 新規作成・メール設定のモーダルは #modal-container 側で保持する（タブビュー内に置くと fixed が包含ボックスに制限される）
+  if (configured) mountComposeModal();
   else unmountComposeModal();
+  // 未設定（アカウント全削除済み）ならメール設定モーダルは開けないため撤去する
+  if (!configured) {
+    if (settingsOpen) closeSettingsModal();
+    else document.getElementById('mail-settings-modal')?.remove();
+  }
   // 一覧のスクロールで過去分をAppendする（表示位置はそのまま復元する）
-  if (configured && !showSetupForm) {
+  if (configured) {
     bindInfiniteScroll();
     // 選択中の受信・ごみ箱メールの本文が未キャッシュなら WSS で遅延取得する
     // （初期選択・アカウント切替・タブ復帰でも右ペインの本文が空のままにならない）
@@ -1614,6 +2057,25 @@ function renderMailView() {
       loadLazyBody(sel);
     }
   }
+}
+
+/** 未設定時の通常画面案内 (接続設定モーダルへの導線だけ。自動では設定画面へ切り替えない) */
+function unconfiguredHtml() {
+  return `
+    <div class="card p-3">
+      <div class="flex items-center gap-3">
+        <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent-soft">
+          <i data-lucide="mail" class="w-5 h-5 text-accent-strong"></i>
+        </div>
+        <div class="flex-1 min-w-0">
+          <h3 class="text-sm font-bold text-main">メール接続が設定されていません</h3>
+          <p class="text-[11px] text-muted mt-0.5">「メール設定…」で IMAP / SMTP の接続設定を追加すると、受信箱・送信ボックス・下書き・ごみ箱を利用できます。</p>
+        </div>
+        <button type="button" id="mail-btn-open-settings" class="btn-secondary py-2 px-3 text-xs shrink-0 flex items-center gap-1.5">
+          <i data-lucide="settings" class="w-4 h-4"></i>メール設定…
+        </button>
+      </div>
+    </div>`;
 }
 
 /** メールを選ぶ (左一覧 -> 右本文、受信ボックスの未読は既読記録する) */
@@ -1696,22 +2158,27 @@ async function downloadMailAttachment(btn) {
   URL.revokeObjectURL(url);
 }
 
-/** モジュール初期化 (#view-mail への委譲イベント登録) */
+/** モジュール初期化 (#view-mail と #modal-container への委譲イベント登録)
+ *  メール設定フォームは #modal-container のモーダル内に置くため、委譲先も両方持たせる。 */
 export function initMailModule() {
   const root = document.getElementById(VIEW_ID);
+  const hosts = [root, document.getElementById('modal-container')].filter(Boolean);
   if (!root) return;
 
   // WSS の新着受信通知ハンドラ (サーバー側 cron が受信し、変化のあったアカウントだけ通知してくる)
   bindMailSocket();
 
-  root.addEventListener('submit', async (e) => {
-    if (e.target.id === 'mail-setup-form') {
-      e.preventDefault();
-      await submitSetup();
-    }
-  });
+  for (const host of hosts) {
+    host.addEventListener('submit', async (e) => {
+      if (e.target.id === 'mail-setup-form') {
+        e.preventDefault();
+        await submitSetup();
+      }
+    });
+  }
 
-  root.addEventListener('click', async (e) => {
+  const settingsModalHost = document.getElementById('modal-container');
+  const onClick = async (e) => {
     const item = e.target.closest('[data-mail-id]');
     if (item) {
       await selectMessage(item.getAttribute('data-mail-id'));
@@ -1736,14 +2203,7 @@ export function initMailModule() {
 
     const tab = e.target.closest('[data-mail-folder]');
     if (tab) {
-      const next = tab.getAttribute('data-mail-folder');
-      if (!FOLDERS.includes(next)) return;
-      folder = next;
-      listScrollTop = 0; // ボックス切替は先頭へ（スクロール位置を引き継がない）
-      armPrefetch();     // 切替直後は1ページ目だけを見せてから裏先読みを始める (スクロールは即時読む)
-      const store = messagesByAccount[activeAccountId];
-      if (store) normalizeSelection(store);
-      renderMailView();
+      switchFolder(tab.getAttribute('data-mail-folder'));
       return;
     }
 
@@ -1758,6 +2218,36 @@ export function initMailModule() {
     const attDl = e.target.closest('[data-mail-att="download"]');
     if (attDl) {
       await downloadMailAttachment(attDl);
+      return;
+    }
+
+    // メール設定モーダルの「設定するアカウント」chip → 選択中アカウントの設定値をフォームへ流し込む
+    const settingsAcct = e.target.closest('[data-mail-settings-account]');
+    if (settingsAcct) {
+      const pick = settingsAcct.getAttribute('data-mail-settings-account');
+      setupTargetId = pick === '__new__' ? null : pick;
+      folderListResult = null; // 別アカウントの一覧結果を持ち越さない
+      renderSettingsModalBody();
+      return;
+    }
+
+    // メール設定モーダルを閉じる (X・閉じるボタンは document 側の .modal-close 委譲でも hidden になるが、
+    // 開いたアカウントの編集状態 (setupTargetId) とフォルダ一覧結果はここで破棄して元画面へ戻す)
+    if (settingsOpen && e.target.closest('#mail-settings-modal .modal-close')) {
+      closeSettingsModal();
+      return;
+    }
+
+    // フォルダ一覧パネルの「この名前を使う」→ 上級設定のフォルダ欄へ実名を入力する (DB へは保存しない)
+    const folderPick = e.target.closest('[data-mail-set-folder]');
+    if (folderPick) {
+      const fieldId = folderPick.getAttribute('data-mail-set-folder');
+      const realName = folderPick.getAttribute('data-mail-folder-name') || '';
+      const field = root.querySelector(`#${fieldId}`)
+        || (settingsModalHost ? settingsModalHost.querySelector(`#${fieldId}`) : null);
+      if (!field || !realName) return;
+      field.value = realName;
+      showToast(`${FOLDER_PICK_LABEL[fieldId]}フォルダ欄に「${realName}」を入力しました。「接続設定を保存する」で確定します。`, 'info');
       return;
     }
 
@@ -1787,47 +2277,82 @@ export function initMailModule() {
       return;
     }
 
+    if (btn.id === 'mail-btn-folder') {
+      // ヘッダーの下書きタブ（下書き表示中は受信ボックスへ戻す）
+      switchFolder(folder === 'drafts' ? 'inbox' : 'drafts');
+      return;
+    }
+
     if (btn.id === 'mail-imap-clear-btn') {
       await clearIMAPData();
       return;
     }
 
     if (btn.id === 'mail-btn-test-form') {
+      // 設定済みアカウントではパスワード空欄でも接続テストできる (サーバー側が保存済み暗号文へフォールバックする)
       const payload = formProbePayload();
-      if (!payload.password.trim()) {
-        showToast('接続テストにはメールパスワードが必要です。', 'warning');
-        return;
-      }
       await runConnectionTest(payload);
+      return;
+    }
+
+    if (btn.id === 'mail-btn-list-folders') {
+      await runFolderList();
+      return;
+    }
+
+    if (btn.id === 'mail-older-retry-btn') {
+      // 一覧フッターの「過去のメールを読む」= IMAP 过去分取得の自動再試行を即実行する (クールダウンを解く)
+      const store = ensureStore(activeAccountId || account.id);
+      store.inboxImapRetryAt = 0;
+      prefetchStartAt = 0;
+      // 先読み予約が保留中 (クールダウンの長いタイマー) でもボタンは即叩く (予約フラグだけ下ろして直実行する)
+      prefetchScheduled = false;
+      await loadOlderMessages();
+      schedulePrefetch();
       return;
     }
 
     if (btn.id === 'mail-btn-refresh') {
       await performFolderSync();
-    } else if (btn.id === 'mail-btn-settings') {
-      setupTargetId = account && !account.needs_setup ? account.id : null;
-      showSetupForm = true;
-      renderMailView();
+    } else if (btn.id === 'mail-btn-settings' || btn.id === 'mail-btn-open-settings') {
+      // メール設定モーダルを開く (未設定の案内カードからの導線も同じ開き口にする)
+      openSettingsModal();
     } else if (btn.id === 'mail-btn-add-account') {
-      setupTargetId = null; // 「+」タブは新規アカウント追加
-      showSetupForm = true;
-      renderMailView();
+      openSettingsModal(null); // 「+」タブは新規アカウント追加
     } else if (btn.id === 'mail-btn-cancel-edit') {
-      setupTargetId = null;
-      showSetupForm = false;
-      renderMailView();
+      // フォームに入力し直していない時 = 選択中アカウントの保存値へ戻す (保存はしない)
+      renderSettingsModalBody();
     } else if (btn.id === 'mail-btn-remove') {
       await removeAccount();
     }
-  });
+  };
+  root.addEventListener('click', onClick);
+  // 設定フォーム・アカウント選択 chips・接続テストはモーダル内 (#modal-container) にあるので、
+  // その側の委譲でも同じハンドラを動かす (フォームは submit 委譲を両ホストへ登録済み)
+  if (settingsModalHost && settingsModalHost !== root) settingsModalHost.addEventListener('click', onClick);
+
+  // ESC / 背景クリックでのクローズは ui-helpers の document 委譲で hidden になるため、
+  // ここでは「設定モーダルが消えた=閉じた」を拾って編集状態だけ破棄する (元画面へ戻れる状態にする)
+  document.addEventListener('click', () => {
+    if (!settingsOpen) return;
+    const modal = document.getElementById('mail-settings-modal');
+    if (!modal || modal.classList.contains('hidden')) closeSettingsModal();
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !settingsOpen) return;
+    const modal = document.getElementById('mail-settings-modal');
+    if (!modal || modal.classList.contains('hidden')) closeSettingsModal();
+  }, true);
 }
 
 /** 接続設定の保存 (メールアドレス + パスワード + 暗号化モード・フォルダ。setupTargetId があればそのアカウントを更新) */
 async function submitSetup() {
-  const read = (id) => (document.getElementById(id)?.value || '').trim();
+  // フォームは #modal-container のメール設定モーダル内に置かれる (旧実装は #view-mail 内)
+  const scope = document.getElementById('mail-settings-modal') || document;
+  const read = (id) => (scope.querySelector(`#${id}`)?.value || '').trim();
   const payload = {
     email_address: read('mail-setup-email'),
-    password: document.getElementById('mail-setup-password')?.value ?? '',
+    password: scope.querySelector('#mail-setup-password')?.value ?? '',
     imap_host: read('mail-setup-imap-host'),
     imap_port: read('mail-setup-imap-port'),
     imap_tls: read('mail-setup-imap-tls'),
@@ -1836,39 +2361,47 @@ async function submitSetup() {
     smtp_port: read('mail-setup-smtp-port'),
     smtp_tls: read('mail-setup-smtp-tls'),
     sent_folder: read('mail-setup-sent-folder'),
+    draft_folder: read('mail-setup-draft-folder'),
+    trash_folder: read('mail-setup-trash-folder'),
     display_name: read('mail-setup-display'),
   };
+  // 保存先はモーダルで選択中のアカウント (setupTargetId)。未選択=新規追加なので id を送らない
   if (setupTargetId) payload.id = setupTargetId;
 
   try {
     const res = await apiPost('/mail/account', payload);
     account = res.account;
     activeAccountId = res.account.id;
-    setupTargetId = null;
-    showSetupForm = false;
+    setupTargetId = res.account.id; // 保存後も同じアカウントを編集し続けられるよう選択を維持する
     folder = 'inbox';
     selectedIds = { inbox: null, sent: null, drafts: null, trash: null };
     await loadMailData();
+    // モーダルは開いたままにして、保存済みパスワード判定 (has_password) を最新値へ更新する
+    renderSettingsModalBody();
     showToast(res.message || 'メール接続設定を保存しました', 'success');
   } catch (err) {
     showToast(err.message || 'メール接続設定の保存に失敗しました', 'error');
   }
 }
 
-/** 接続設定の削除 (表示中アカウントを削除。残れば次のアカウントを表示し、全削除で未設定フォームへ戻す) */
+/** 接続設定の削除 (モーダルで選択中のアカウントを削除する。全アカウント削除時は未設定の案内画面へ戻る) */
 async function removeAccount() {
+  const targetId = setupTargetId; // モーダルで選択中のアカウント (null = 全削除)
+  const target = findSetupTarget(targetId);
+  if (target && !window.confirm(`${target.email_address} のメール接続設定とメール履歴を削除します。\nこのアカウントのメールは受信箱から消えます。続行しますか？`)) return;
+  if (!target && !window.confirm('すべてのメール接続設定とメール履歴を削除します。\nこの操作は元に戻せません。続行しますか？')) return;
   try {
-    const res = await apiDelete(activeAccountId
-      ? `/mail/account?account_id=${encodeURIComponent(activeAccountId)}`
+    const res = await apiDelete(targetId
+      ? `/mail/account?account_id=${encodeURIComponent(targetId)}`
       : '/mail/account');
     account = null;
     activeAccountId = null;
     messagesByAccount = {};
     folder = 'inbox';
     selectedIds = { inbox: null, sent: null, drafts: null, trash: null };
-    // 削除完了でフォームを閉じる（消したアカウントの編集画面に留まらず、残ったアカウントの受信箱を即表示する）
-    showSetupForm = false;
+    // 削除完了でモーダルを閉じ、残ったアカウントの受信箱（無ければ未設定の案内画面）を即表示する
     setupTargetId = null;
+    closeSettingsModal();
     await loadMailData();
     showToast(res.message || 'メール接続設定を削除しました', 'info');
   } catch (err) {

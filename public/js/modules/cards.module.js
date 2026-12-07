@@ -18,12 +18,13 @@ import { loadApprovalSummary } from './dashboard.module.js';
 /** カード種別の語（サーバーのホワイトリスト CARD_TYPES と同じ） */
 const TYPE_LABEL = { APPROVAL: '承認', ACKNOWLEDGE: '確認', ATTENDANCE: '出欠', SURVEY: 'アンケート' };
 const TYPE_ICON = { APPROVAL: 'check-square', ACKNOWLEDGE: 'eye', ATTENDANCE: 'users', SURVEY: 'clipboard-list' };
-/** 色分け（UI十条5）: 承認=黄、確認=青、出欠=緑、アンケート=緑 */
+/** 色分け（UI十条5）: 承認=黄（`badge-warning`）、確認=淡青（`badge-info`）、出欠=淡紫（`badge-accent`）、アンケート=緑（`badge-success`）。
+ *  実色は `public/css/components.css` の `.badge.badge-*`（L79-103・L301-311 と L89-98）が決める（Tailwind ユーティリティの後読みを specificity で上回る） */
 const TYPE_BADGE = {
-  APPROVAL: 'bg-warning-soft text-warning-strong border border-warning-soft',
-  ACKNOWLEDGE: 'bg-info-soft text-info-strong border border-info-soft',
-  ATTENDANCE: 'bg-accent-soft text-accent border border-accent',
-  SURVEY: 'bg-success-soft text-success-strong border border-success-soft',
+  APPROVAL: 'badge-warning',
+  ACKNOWLEDGE: 'badge-info',
+  ATTENDANCE: 'badge-accent',
+  SURVEY: 'badge-success',
 };
 /** 意思表示ボタンの語（サーバーの CARD_CHOICES と同じ。SURVEY は choice を持たない） */
 const CHOICE_LABEL = { APPROVE: '承認', RETURN: '戻す', ACKNOWLEDGE: '了解', ATTEND: '参加', ABSENT: '欠席' };
@@ -72,22 +73,37 @@ function filteredCards() {
   return cardsCache.filter((c) => c.card_type === currentFilter);
 }
 
-/** カード1行（種別バッヂ→タイトル14px太字→自分の状態→起案者→回答数→期限） */
+/** カード1行（上段: 種別バッヂ→タイトル14px太字→状態バッヂ。下段: 起案者・回答数・期限の固定幅列。左帯で起案者色分け）
+ *  状態バッヂ（UI十条5）: 自分が未回答=「要返答」（黄）、全対象が回答済み=「完了」（緑）、処理済み=淡色、
+ *  それ以外（自分が回答済みで未完了）= 回答ラベル（承認・了解 等） */
 function cardRowHtml(c) {
   const stateText = c.is_dismissed ? '処理済み' : (c.my_response ? answerLabel(c, c.my_response) : '未回答');
-  const stateClass = c.is_dismissed ? 'text-muted' : (c.my_response ? 'text-success' : (c.can_respond ? 'text-warning' : 'text-muted'));
   const due = c.due_at ? formatDate(c.due_at, false) : '無期限';
+  const allAnswered = c.response_count >= c.target_count;
+  const badgeCls = 'card-status badge !py-0 flex items-center shrink-0 text-[10.5px] leading-[14px]';
+  let status;
+  if (c.is_dismissed) {
+    status = `<span class="${badgeCls} badge-muted">処理済み</span>`;
+  } else if (c.can_respond) {
+    status = `<span class="${badgeCls} badge-needresp">要返答</span>`;
+  } else if (allAnswered) {
+    status = `<span class="${badgeCls} badge-done">完了</span>`;
+  } else {
+    status = `<span class="badge ${badgeCls} badge-muted">${escapeHTML(stateText || '')}</span>`;
+  }
   return `
-    <div class="card card--framed" role="button" tabindex="0" data-card-id="${c.id}" title="${escapeHTML(c.title)}">
+    <div class="card card--framed" role="button" tabindex="0" data-card-id="${c.id}" data-own="${c.is_creator ? '1' : '0'}" title="${escapeHTML(c.title)}">
       <div class="flex items-center gap-2 min-w-0">
-        <span class="badge ${TYPE_BADGE[c.card_type] || 'bg-surface text-soft border-main'} !py-0 flex items-center gap-1 shrink-0 text-[11px] leading-[15px]">
+        <span class="badge ${TYPE_BADGE[c.card_type] || 'badge-muted'} !py-0 flex items-center gap-1 shrink-0 text-[11px] leading-[15px]">
           <i data-lucide="${TYPE_ICON[c.card_type] || 'square'}" class="w-3 h-3"></i> ${TYPE_LABEL[c.card_type] || 'カード'}
         </span>
         <span data-card-title class="flex-1 min-w-0 truncate text-[14px] font-bold text-main leading-[17px]">${escapeHTML(c.title)}</span>
-        <span class="shrink-0 text-[10px] font-bold leading-[13px] ${stateClass}">${stateText}</span>
-        <span class="shrink-0 text-[10px] text-muted font-mono leading-[13px]">${escapeHTML(c.creator_name || '')}</span>
-        <span class="shrink-0 text-[10px] font-mono leading-[13px] ${c.accept_state === 'OPEN' ? 'text-main' : 'text-muted'}">${c.response_count}/${c.target_count}</span>
-        <span class="shrink-0 text-[10px] text-muted font-mono leading-[13px]">${due}</span>
+        ${status}
+      </div>
+      <div class="card-meta flex items-center gap-2 min-w-0 font-mono text-[10.5px] leading-[13px] text-muted">
+        <span class="card-meta-creator shrink-0 truncate">起案 ${escapeHTML(c.creator_name || '')}</span>
+        <span class="card-meta-count shrink-0 ${c.accept_state === 'OPEN' ? 'text-main' : 'text-muted'}">${c.response_count}/${c.target_count}</span>
+        <span class="card-meta-due shrink-0">${due}</span>
       </div>
     </div>`;
 }
@@ -176,9 +192,7 @@ function responsesHtml(card) {
   }
   return card.responses.map((r) => {
     const answerLabelText = answerLabel(card, r);
-    const answerClass = r.choice === 'RETURN' || r.choice === 'ABSENT'
-      ? 'bg-danger-soft text-danger-strong border border-danger-soft'
-      : 'bg-success-soft text-success-strong border border-success-soft';
+    const answerClass = r.choice === 'RETURN' || r.choice === 'ABSENT' ? 'badge-danger' : 'badge-success';
     const mine = String(r.user_id) === me ? 'border-accent' : 'border-divider';
     return `
       <div class="flex items-center gap-2 px-2 py-1.5 rounded bg-surface-strong border ${mine}">
@@ -200,7 +214,7 @@ async function loadUnanswered(cardId) {
     if (numEl) numEl.textContent = String(res.count ?? (res.unanswered || []).length);
     if (listEl) {
       listEl.innerHTML = (res.unanswered || []).map((u) => (
-        `<span class="badge bg-danger-soft text-danger-strong border border-danger-soft text-[10px]">${escapeHTML(u.name || u.staff_code || '')}</span>`
+        `<span class="badge badge-danger text-[10px]">${escapeHTML(u.name || u.staff_code || '')}</span>`
       )).join('') || '<span class="text-[10px] text-success font-bold">全員回答済み</span>';
     }
     refreshLucideIcons();
@@ -231,11 +245,9 @@ export async function openCardDetail(cardId) {
 
   const metaEl = document.getElementById('card-detail-meta');
   if (metaEl) {
-    const acceptedClass = card.accept_state === 'OPEN'
-      ? 'bg-success-soft text-success-strong border border-success-soft'
-      : 'bg-surface text-muted border-main';
+    const acceptedClass = card.accept_state === 'OPEN' ? 'badge-success' : 'badge-muted';
     const myBadge = card.my_response
-      ? `<span class="badge bg-accent-soft text-accent border border-accent">回答済み: ${escapeHTML(answerLabel(card, card.my_response))}${card.my_response.comment ? `「${escapeHTML(card.my_response.comment)}」` : ''}</span>`
+      ? `<span class="badge badge-accent">回答済み: ${escapeHTML(answerLabel(card, card.my_response))}${card.my_response.comment ? `「${escapeHTML(card.my_response.comment)}」` : ''}</span>`
       : '';
     metaEl.innerHTML = `
       ${userAvatarHtml({ name: card.creator_name || '教員', avatarUrl: card.creator_avatar, size: 'xs' })}

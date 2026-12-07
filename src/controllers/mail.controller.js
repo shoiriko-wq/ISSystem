@@ -90,7 +90,7 @@ export const mailController = {
   async getInbox(req, res, next) {
     try {
       const folder = ['inbox', 'sent', 'drafts', 'trash'].includes(req.query.folder) ? req.query.folder : 'inbox';
-      const { folder: normalized, account_id, messages, total, unread, has_more, oldest } = await mailService.getInbox(
+      const { folder: normalized, account_id, messages, total, unread, has_more, oldest, imap_more } = await mailService.getInbox(
         req.user,
         folder,
         req.query.account_id ?? null,
@@ -100,7 +100,7 @@ export const mailController = {
           before_id: req.query.before_id ?? null,
         }
       );
-      return res.status(200).json({ success: true, folder: normalized, account_id, messages, total, unread, has_more, oldest });
+      return res.status(200).json({ success: true, folder: normalized, account_id, messages, total, unread, has_more, oldest, imap_more });
     } catch (error) {
       next(error);
     }
@@ -211,6 +211,19 @@ export const mailController = {
     try {
       const result = await mailService.mailboxCounts(req.user, req.query.account_id ?? req.body?.account_id ?? null);
       return res.status(200).json({ success: true, ...result });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  /**
+   * IMAP フォルダ一覧と下書き・ごみ箱・送信済みの実名解決 (password があればフォーム値で接続する)
+   * POST /api/mail/folders { email_address?, password?, imap_host?, imap_port?, imap_tls?, account_id?, draft_folder?, trash_folder?, sent_folder? }
+   */
+  async listFolders(req, res, next) {
+    try {
+      const result = await mailService.listImapFolders(req.body || {}, req.user);
+      return res.status(200).json({ success: true, message: result.message, ...result });
     } catch (error) {
       next(error);
     }

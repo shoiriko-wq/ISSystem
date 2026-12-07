@@ -1,0 +1,10 @@
+facility exit=0
+timeline exit=0
+mail exit=0
+exambasic exit=0
+exambasic-csv exit=0
+examaddtop exit=0
+examplan exit=0
+seating exit=0
+block exit=0
+theme-size exit=0

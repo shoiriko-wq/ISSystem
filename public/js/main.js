@@ -5,6 +5,7 @@
 import { state, setUserSession, setActiveTabState, subscribeState, setKyomuModeState } from './state.js';
 import { startClockWidget, initModalListeners, refreshLucideIcons, showToast, openModal, closeModal, escapeHTML, initNotificationCenter } from './ui-helpers.js';
 import { initThemeManager } from './theme.js';
+import { initHeaderLayout, anchorHeaderDropdown } from './header-layout.js';
 import { apiPost, apiGet, apiPut, apiDelete } from './api.js';
 import { socketClient } from './socket.js';
 
@@ -409,7 +410,10 @@ function initEventsAndListeners() {
   if (userMenuBtn && userDropdownMenu) {
     userMenuBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      const opening = userDropdownMenu.classList.contains('hidden');
       userDropdownMenu.classList.toggle('hidden');
+      // ドロップダウンは body 直下の固定レイヤ（#header-dropdown-layer z-70）。開いたときアンカーボタン実測で位置を決める
+      if (opening) anchorHeaderDropdown('user-dropdown-menu');
     });
     document.addEventListener('click', () => {
       userDropdownMenu.classList.add('hidden');
@@ -1154,6 +1158,8 @@ async function loadUsersList() {
 document.addEventListener('DOMContentLoaded', async () => {
   // 1. 基礎UIモジュールの起動
   startClockWidget();
+  // ヘッダーの1行維持と段階的非表示（幅が狭くなったら 天気 → 日時 → 更新履歴 を px 実測で隠す）
+  initHeaderLayout();
   // 天気情報枠（ヘッダーの独立枠）をクリックしたら天気詳細モーダルを開く
   document.getElementById('weather-widget-btn')?.addEventListener('click', () => {
     openModal('weather-detail-modal');

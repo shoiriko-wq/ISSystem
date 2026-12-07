@@ -221,14 +221,25 @@ const targets = await page.evaluate(() => {
 check('未選択チップが3つ以上ある', targets.n >= 3, `n=${targets.n}`);
 
 const clickChip = async (id, shift = false) => {
+  // クリック点はチップ中央→角の順に elementFromPoint で当たりを確認して選ぶ
+  // （行の重なり・せり出し・トーストで中央点が塞がれると、アプリの pointerdown は
+  //  [data-cc] を探せず早期 return して選択が起きない＝実測がフラつくため）
   const box = await page.evaluate((cid) => {
     const el = document.querySelector(`#basic-body-subject tr [data-cc="${cid}"]`);
     el.scrollIntoView({ block: 'center' });
     const r = el.getBoundingClientRect();
-    const x = Math.round(r.left + r.width / 2);
-    const y = Math.round(r.top + r.height / 2);
-    const hit = document.elementFromPoint(x, y);
-    return { x, y, cc: hit?.dataset?.cc || null };
+    const cand = [
+      [r.left + r.width / 2, r.top + r.height / 2],
+      [r.left + 2, r.top + 2],
+      [r.right - 2, r.top + 2],
+      [r.left + 2, r.bottom - 2],
+      [r.right - 2, r.bottom - 2],
+    ].map(([x, y]) => ({ x: Math.round(x), y: Math.round(y) }));
+    for (const p of cand) {
+      const hit = document.elementFromPoint(p.x, p.y);
+      if (hit?.dataset?.cc === cid) return { x: p.x, y: p.y, cc: cid };
+    }
+    return { x: cand[0].x, y: cand[0].y, cc: null };
   }, id);
   if (box.cc !== id) return false;
   if (shift) await page.keyboard.down('Shift');
@@ -244,13 +255,13 @@ const putAfterChip = () => page.waitForResponse(
 );
 
 const pA = putAfterChip();
-await clickChip(targets.a);
+const clickedA = await clickChip(targets.a);
 const stA = (await pA).status();
 const onA = await page.evaluate((cid) => document.querySelector(`[data-cc="${cid}"]`).classList.contains('bg-accent-soft'), targets.a);
-check(`チップクリックで選択され、選択を終えた瞬間に自動登録（PUT ${stA}）される`, stA === 200 && onA, `status=${stA} on=${onA}`);
+check(`チップクリックで選択され、選択を終えた瞬間に自動登録（PUT ${stA}）される`, stA === 200 && onA && clickedA, `status=${stA} on=${onA} clicked=${clickedA}`);
 
 const pB = putAfterChip();
-await clickChip(targets.b, true);
+const clickedB = await clickChip(targets.b, true);
 const rangeOn = await page.evaluate(
   (a, b) => {
     const chips = [...document.querySelector('#basic-body-subject tr').querySelectorAll('[data-cc]')];
@@ -263,7 +274,7 @@ const rangeOn = await page.evaluate(
   targets.b
 );
 const stB = (await pB).status();
-check(`Shift+クリックで範囲選択され、選択を終えた瞬間に自動登録（PUT ${stB}）される`, stB === 200 && rangeOn, `status=${stB}`);
+check(`Shift+クリックで範囲選択され、選択を終えた瞬間に自動登録（PUT ${stB}）される`, stB === 200 && rangeOn && clickedB, `status=${stB} range=${rangeOn} clicked=${clickedB}`);
 
 const kept = await page.evaluate(
   (a, b) => {

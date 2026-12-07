@@ -52,12 +52,48 @@ function formatAbsenceDate(dateStr) {
 let latestSummary = null;
 let currentFilter = 'ALL';
 let teachersLoaded = false;
+/** live 更新のデバウンスタイマー（socket 通知が連続しても1回の再取得にまとめる） */
+let liveTimer = null;
+/** 記入フォームを入力中かのフラグ（live 更新がユーザーの入力を壊さないためのガード） */
+let formDirty = false;
 
 /**
  * 日本時間での当日日付 (YYYY-MM-DD)
  */
 function todayJst() {
   return new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
+}
+
+/**
+ * 年休等・出張モーダルが開いているか（socket 側が「モーダル開店中」を判定するために公開）
+ */
+export function isAbsenceModalOpen() {
+  const modal = document.getElementById('absence-modal');
+  return !!modal && !modal.classList.contains('hidden');
+}
+
+/**
+ * 最新の年休等・出張を再取得して反映する（live 更新の本体）
+ * モーダルが開いている間は**現在選んでいる対象日を維持**して一覧・件数だけ更新する（表示の日を勝手に動かさない）。
+ * モーダルが閉じている場合はダッシュボードの「本日」を再取得する。
+ * 入力中のフォーム（formDirty）は対象日を書き換えない＝ユーザーの入力が消えない。
+ */
+export function refreshAbsenceLive() {
+  const modalOpen = isAbsenceModalOpen();
+  const date = modalOpen ? (document.getElementById('absence-date')?.value || todayJst()) : todayJst();
+  return loadAbsenceSummary(date);
+}
+
+/**
+ * socket 通知からの live 更新（デバウンス 250ms。連続イベントは1回の再取得にまとめる）
+ * @returns {Promise<void>|null} 予定された再取得（即時実行はしない）
+ */
+export function scheduleAbsenceLiveRefresh() {
+  if (liveTimer) clearTimeout(liveTimer);
+  liveTimer = setTimeout(() => {
+    liveTimer = null;
+    refreshAbsenceLive();
+  }, 250);
 }
 
 /**
@@ -93,12 +129,12 @@ export function initAbsenceModule() {
   document.getElementById('absence-start-time')?.addEventListener('change', syncPeriodFromTimes);
   document.getElementById('absence-end-time')?.addEventListener('change', syncPeriodFromTimes);
 
-  // 更新ボタン
-  document.getElementById('absence-btn-refresh')?.addEventListener('click', () => {
-    const dateInput = document.getElementById('absence-date');
-    loadAbsenceSummary(dateInput ? dateInput.value : todayJst());
-    showToast('年休等・出張登録を再読み込みしました', 'info');
-  });
+  // 再読み込みボタンは撤廃済み（UI十条第3条＝更新・再読み込み・リロードのボタンは無い）。
+  // 最新化は ①モーダルを開くたび ②自操作（登録・取消）の直後 ③socket の absence:updated（他端末の変更・再接続）で行う。
+  // 記入フォームに入力中のフラグを立てる（live 更新が入力内容を書き換えないガード）
+  const formEl = document.getElementById('absence-form');
+  formEl?.addEventListener('input', () => { formDirty = true; });
+  formEl?.addEventListener('change', () => { formDirty = true; });
 
   // 登録フォーム送信
   document.getElementById('absence-form')?.addEventListener('submit', async (e) => {
@@ -169,7 +205,8 @@ export async function loadAbsenceSummary(targetDate = null) {
 
   const date = targetDate || todayJst();
   const dateInput = document.getElementById('absence-date');
-  if (dateInput) dateInput.value = date;
+  // モーダル開店中で入力中の場合は対象日を書き換えない（live 更新は現在選んでいる日を再取得するだけ）
+  if (dateInput && !(isAbsenceModalOpen() && formDirty)) dateInput.value = date;
 
   try {
     const data = await apiGet('/absences', { date });
@@ -324,7 +361,9 @@ export function openAbsenceModal(filterType = 'ALL') {
     btn.classList.toggle('text-accent-strong', active);
   });
 
+  formDirty = false;
   openModal('absence-modal');
+  // モーダルを開くたびに必ずサーバーへ再取得する（前回の表示残し・キャッシュ無し）
   loadAbsenceSummary(document.getElementById('absence-date')?.value || todayJst());
 }
 
@@ -376,7 +415,9 @@ async function submitAbsenceRecord() {
   try {
     const data = await apiPost('/absences', payload);
     showToast(data.message || '登録しました', 'success');
+    // 自操作の直後は API 応答で即座に最新状態へ同期する（API 応答の後に server が全端末へ absence:updated を配信する）
     await loadAbsenceSummary(payload.record_date);
+    formDirty = false;
   } catch (err) {
     showToast(err.message || '年休等・出張の登録に失敗しました', 'error');
   } finally {
@@ -384,5 +425,5 @@ async function submitAbsenceRecord() {
   }
 }
 
-export default { initAbsenceModule, loadAbsenceSummary, openAbsenceModal };
+export default { initAbsenceModule, loadAbsenceSummary, openAbsenceModal, isAbsenceModalOpen, refreshAbsenceLive, scheduleAbsenceLiveRefresh };
 

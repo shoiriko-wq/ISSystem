@@ -26,6 +26,8 @@ const facilityCalendar = createFacilityCalendar({
     loadReservations();
   },
   todayKey: () => todayJst(),
+  // 選択中カテゴリ (null = すべて)。ミニカレンダーの ● をカテゴリタブの絞り込みへ追従させる
+  getCategory: () => selectedCategory,
 });
 
 /** 施設タブのキーボード操作（C=カレンダー開閉、T=本日へ、Escape=メニュー/カレンダーを閉じる）。
@@ -48,7 +50,7 @@ function facilityKeyHandler(e) {
 // 施設マスター（API の resources テーブルをキャッシュ。マスタ管理UIとタイムラインで共用）
 let facilities = [];
 
-/** カテゴリキー → 表示名（server の FACILITY_CATEGORY_LABELS と対応させる） */
+/** カテゴリキー → 表示名（server の FACILITY_CATEGORY_LABELS と対応させる。カテゴリマスタが行を返す場合はマスタの name を優先する） */
 const CATEGORY_LABELS = {
   ROOM: '教室・会議室',
   GYM: '体育施設 (体育館・武道場)',
@@ -59,6 +61,25 @@ const CATEGORY_LABELS = {
 };
 const CATEGORY_KEYS = Object.keys(CATEGORY_LABELS);
 const FACILITY_NAME_MAX = 30;
+const FACILITY_CATEGORY_NAME_MAX = 20;
+
+/** 施設カテゴリマスタ (facility_categories) のキャッシュと選択中カテゴリ (null = すべて) */
+let facilityCategories = [];
+let selectedCategory = null;
+
+/** API が返すカテゴリ行を UI キャッシュ形式へ正規化する */
+function normalizeCategoryRow(c) {
+  const code = String(c.code || '').trim().toUpperCase();
+  return {
+    id: c.id === null || c.id === undefined ? null : Number(c.id),
+    code,
+    name: c.name || code,
+    icon: c.icon || 'square',
+    sort_order: Number(c.sort_order) || 0,
+    facility_count: Number(c.facility_count) || 0,
+    registered: c.registered !== false,
+  };
+}
 
 /** 教務部権限 (is_kyomu / KYOMU / ADMIN)。施設マスタの追加・改名・削除は教務部のみ */
 function isKyomuUser() {
@@ -66,6 +87,13 @@ function isKyomuUser() {
   if (!u) return false;
   const role = String(u.role || '').toUpperCase();
   return u.is_kyomu === true || u.is_kyomu === 1 || role === 'KYOMU' || role === 'ADMIN';
+}
+
+/** システム管理者 (ADMIN)。施設カテゴリマスタの追加・削除は ADMIN のみ（タブの閲覧は全教職員） */
+function isSystemAdminUser() {
+  const u = state.currentUser;
+  if (!u) return false;
+  return String(u.role || '').toUpperCase() === 'ADMIN';
 }
 
 /** API が返す施設行を UI キャッシュ形式へ正規化する (配列順 = 表示順) */
@@ -94,6 +122,8 @@ export async function loadFacilities(force = false) {
     console.warn('[Facility] 施設マスター取得失敗:', err.message);
   }
   renderFacilitySelect();
+  // カテゴリタブの施設数バッジは施設一覧の増減で変わるため一緒に再描画する
+  renderCategoryChips();
   return facilities;
 }
 
@@ -104,6 +134,104 @@ function renderFacilitySelect() {
   const current = selectFac.value;
   selectFac.innerHTML = facilities.map((f) => `<option value="${f.id}">${escapeHTML(f.name)}</option>`).join('');
   if (current && facilities.some((f) => f.id === current)) selectFac.value = current;
+}
+
+/**
+ * 施設カテゴリマスタの取得（カテゴリタブの並び順・各カテゴリの施設数）
+ * タブは全教職員が表示する。追加・削除はシステム管理者 (ADMIN) のみ
+ * @param {boolean} force 強制再取得
+ */
+export async function loadFacilityCategories(force = false) {
+  if (facilityCategories.length > 0 && !force) return facilityCategories;
+  try {
+    const res = await apiGet('/facilities/categories');
+    const rows = (res && (res.categories || res.data)) || (Array.isArray(res) ? res : []);
+    facilityCategories = (rows || []).map((c) => normalizeCategoryRow(c));
+    // 選んでいたカテゴリが消された場合は「すべて」へ戻す (socket 削除通知で絞り込みが残り続けるのを防ぐ)
+    if (selectedCategory && !facilityCategories.some((c) => c.code === selectedCategory)) {
+      selectedCategory = null;
+    }
+  } catch (err) {
+    console.warn('[Facility] カテゴリマスタ取得失敗:', err.message);
+  }
+  return facilityCategories;
+}
+
+/** 選択中カテゴリへ絞った施設一覧 (null = すべて)。タイムライン行はこの順へ従う */
+function visibleFacilities() {
+  if (!selectedCategory) return facilities;
+  return facilities.filter((f) => f.category === selectedCategory);
+}
+
+/** カテゴリの表示名（カテゴリマスタの name を優先。未登録キーは CATEGORY_LABELS → code へフォールバック） */
+function categoryDisplayName(code) {
+  const key = String(code || '').trim().toUpperCase();
+  const row = facilityCategories.find((c) => c.code === key);
+  if (row) return row.name;
+  return CATEGORY_LABELS[key] || key;
+}
+
+/** カテゴリのアイコン（カテゴリマスタの icon を優先。未登録キーは getFacilityIcon へフォールバック） */
+function categoryIconName(code) {
+  const key = String(code || '').trim().toUpperCase();
+  const row = facilityCategories.find((c) => c.code === key);
+  return row ? row.icon : getFacilityIcon(key);
+}
+
+/** カテゴリチップ（スケジュール部署カテゴリチップと同一の形。選択=実枠+リング、非選択=破線） */
+function categoryChipHtml(code, label, count, active, tip) {
+  const cls = active
+    ? 'facility-cat-chip-selected bg-accent-soft text-accent-strong border border-accent'
+    : 'facility-cat-chip-unselected bg-surface text-muted border border-main';
+  return `
+    <button type="button" class="facility-cat-chip flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] rounded-full transition-all ${cls}"
+            data-facility-category="${code}" role="tab" aria-selected="${active ? 'true' : 'false'}" title="${escapeHTML(tip)}">
+      ${active ? '<i data-lucide="check" class="w-3 h-3"></i>' : ''}
+      <span>${escapeHTML(label)}</span>
+      <span class="font-mono text-[10px]">${count}</span>
+    </button>`;
+}
+
+/** カテゴリタブ（「すべて」＋各カテゴリ、ADMIN には末尾の「カテゴリ管理」ボタン）を描画する */
+function renderCategoryChips() {
+  const row = document.getElementById('facility-cat-chip-row');
+  if (!row) return;
+
+  const chips = [
+    categoryChipHtml('', 'すべて', facilities.length, selectedCategory === null,
+      '全施設・備品を表示（カテゴリで絞り込まない）'),
+  ];
+  chips.push(...facilityCategories.map((c) => categoryChipHtml(c.code, c.name, c.facility_count,
+    selectedCategory === c.code, `${c.name} の施設のみ表示（施設 ${c.facility_count} 件）`)));
+
+  const adminBtn = isSystemAdminUser()
+    ? `<button type="button" id="facility-cat-admin-btn" class="btn-secondary shrink-0 flex items-center gap-1.5"
+             title="カテゴリの追加・削除（システム管理者 ADMIN のみ）">
+        <i data-lucide="tags" class="w-3.5 h-3.5"></i> カテゴリ管理
+      </button>`
+    : '';
+
+  row.innerHTML = chips.join('') + adminBtn;
+
+  row.querySelectorAll('.facility-cat-chip').forEach((btn) => {
+    btn.addEventListener('click', () => selectCategory(btn.getAttribute('data-facility-category')));
+  });
+  document.getElementById('facility-cat-admin-btn')?.addEventListener('click', openFacilityMasterAdmin);
+
+  refreshLucideIcons();
+}
+
+/**
+ * カテゴリタブを選ぶ（'' = すべて）。タイムライン行を選択カテゴリの施設へ絞り込む
+ * @param {string} code
+ */
+function selectCategory(code) {
+  const key = String(code || '').trim().toUpperCase();
+  selectedCategory = key === '' ? null : key;
+  renderCategoryChips();
+  renderMatrix();
+  // ミニカレンダーが開いていれば ● を選択カテゴリの予約へ作り直す（件数は category パラメータで再取得）
+  facilityCalendar.refreshCategory();
 }
 
 // ★ 時限（period）概念を廃止し、8:00〜18:00 の連続時間帯として扱う
@@ -208,6 +336,11 @@ export function initFacilityModule() {
       </div>
     </div>
 
+    <!-- ★ カテゴリタブ（全教職員が表示。選択するとタイムライン行をそのカテゴリの施設へ絞り込む）。
+         末尾の「カテゴリ管理」ボタンはシステム管理者 ADMIN のみ（カテゴリの追加・削除は ADMIN のみ）。
+         チップの形はスケジュール部署カテゴリチップと同一（選択=実枠+リング、非選択=破線） -->
+    <div id="facility-cat-chip-row" class="flex flex-wrap items-center gap-1.5 mt-2" role="tablist" aria-label="施設カテゴリ"></div>
+
     <!-- ★ ミニカレンダー（予約件数打点付き。年月部分はスケジュールのカレンダーと同じ形）。
          日付クリック（C キー）で開閉。年月ラベルクリックで年月選択メニュー（年 ‹ › + 12ヶ月 + 「本日へ」）がラベル直下に出る -->
     <div id="facility-mini-cal" class="hidden mt-2 mb-2 bg-surface-strong border border-divider rounded-xl p-3"></div>
@@ -309,6 +442,7 @@ export function initFacilityModule() {
   // 予約詳細モーダル (投稿者本人に変更・削除メニュー) を初期生成
   ensureReservationDetailDom();
   document.getElementById('facility-master-add-form')?.addEventListener('submit', submitFacilityMasterAdd);
+  document.getElementById('facility-cat-add-form')?.addEventListener('submit', submitFacilityCategoryAdd);
   refreshLucideIcons();
   if (state.currentUser && state.authToken) {
     loadReservations();
@@ -397,6 +531,10 @@ export async function loadReservations() {
   // 1. 施設マスター取得（使用予約件数込み。マスタ管理UIと同一キャッシュ）
   await loadFacilities(true);
 
+  // 1b. 施設カテゴリマスタ取得（カテゴリタブの並びと各カテゴリの施設数。全教職員が表示する）
+  await loadFacilityCategories(true);
+  renderCategoryChips();
+
   // 2. 予約サマリー取得＆深層データ抽出
   try {
     const data = await apiGet('/facilities/daily-overview', { date: selectedDate });
@@ -470,8 +608,15 @@ export async function loadReservations() {
     console.warn('[Facility] 予約データ取得例外:', err.message);
   }
 
-  // 表示日の予約件数をカレンダーの件数キャッシュへ反映（● が実件数へ追従）
-  facilityCalendar.markDayCount(selectedDate, reservationsCache.length);
+  // 表示日の予約件数をカレンダーの件数キャッシュへ反映（● が実件数へ追従）。
+  // カテゴリタブで絞り込んでいる場合はそのカテゴリの施設だけで数える（ミニカレンダーの ● とタイムラインを一致させる）
+  const visibleRows = visibleFacilities();
+  const visibleIds = new Set(visibleRows.map((f) => f.id));
+  const visibleNames = new Set(visibleRows.map((f) => f.name));
+  const dayCount = selectedCategory
+    ? reservationsCache.filter((r) => visibleIds.has(r.facilityId) || visibleNames.has(r.facilityName)).length
+    : reservationsCache.length;
+  facilityCalendar.markDayCount(selectedDate, dayCount);
   renderMatrix();
 }
 
@@ -484,7 +629,20 @@ function renderMatrix() {
 
   // グリッド線はヘッダーと共用 (timeToPercent と同一 % 位置、.grid-line-v は左辺 2px のみ)
 
-  tbody.innerHTML = facilities.map(fac => {
+  // ★ カテゴリタブで絞り込んだ施設だけを行として出す（「すべて」なら全施設）
+  const rows = visibleFacilities();
+  if (rows.length === 0) {
+    const label = selectedCategory ? `カテゴリ「${escapeHTML(categoryDisplayName(selectedCategory))}」` : '';
+    tbody.innerHTML = `
+      <div class="p-4 text-[12px] text-muted text-center">
+        <p>${label ? `${label} に施設・備品がありません` : '施設・備品が登録されていません'}</p>
+        ${isKyomuUser() ? '<p class="mt-1.5">ヘッダーの「施設管理」から追加できます</p>' : ''}
+      </div>`;
+    refreshLucideIcons();
+    return;
+  }
+
+  tbody.innerHTML = rows.map(fac => {
     const facRes = reservationsCache.filter(r => {
       const isSameFacility = (
         r.facilityId === fac.id ||
@@ -515,7 +673,7 @@ function renderMatrix() {
     return `
       <div class="flex hover-surface-soft transition-colors" data-facility-row="${fac.id}">
         <div class="w-40 shrink-0 p-3 font-bold text-main bg-surface-strong border-r border-divider flex items-center gap-2 facility-name-cell">
-          <i data-lucide="${getFacilityIcon(fac.category)}" class="w-4 h-4 text-success"></i>
+          <i data-lucide="${categoryIconName(fac.category)}" class="w-4 h-4 text-success"></i>
           <span class="truncate">${escapeHTML(fac.name)}</span>
         </div>
         <div class="flex-1 relative h-16 btn-quick-reserve-area cursor-crosshair" data-facility-id="${fac.id}">
@@ -809,9 +967,54 @@ function getFacilityIcon(category) {
  * 改名は既存予約の表示へ即反映 (予約は施設ID参照)。削除は有効な予約が残ると 409 で拒否される。
  * ======================================================================== */
 
-/** カテゴリ select の options HTML */
+/** カテゴリ select の options HTML（カテゴリマスタの name を優先。マスタ未取得時は CATEGORY_LABELS へフォールバック） */
 function categoryOptionsHtml(selected = 'ROOM') {
-  return CATEGORY_KEYS.map((key) => `<option value="${key}"${key === selected ? ' selected' : ''}>${CATEGORY_LABELS[key]}</option>`).join('');
+  const sel = String(selected || 'ROOM').trim().toUpperCase();
+  const rows = facilityCategories.length > 0
+    ? facilityCategories.map((c) => ({ code: c.code, label: c.name }))
+    : CATEGORY_KEYS.map((key) => ({ code: key, label: CATEGORY_LABELS[key] }));
+  // 未登録コードを選ぶ施設があっても選択が壊れないよう末尾に補う
+  if (sel && !rows.some((r) => r.code === sel)) rows.push({ code: sel, label: CATEGORY_LABELS[sel] || sel });
+  return rows.map((r) => `<option value="${r.code}"${r.code === sel ? ' selected' : ''}>${escapeHTML(r.label)}</option>`).join('');
+}
+
+/** ADMIN 用の施設カテゴリマスタ区画 HTML（カテゴリタブ自体は全教職員が表示する） */
+function facilityCategoryAdminHtml() {
+  return `
+  <!-- ★ 施設カテゴリマスタ（システム管理者 ADMIN のみ・追加・削除）。タブ自体は全教職員が表示する -->
+  <div id="facility-cat-admin-section" class="mt-3 pt-3 border-t border-divider">
+    <div class="text-[11px] font-bold text-accent-strong mb-2 flex items-center gap-1.5">
+      <i data-lucide="tags" class="w-3.5 h-3.5 text-accent"></i> 施設カテゴリマスタ（システム管理者 ADMIN のみ）
+    </div>
+    <div class="p-2 rounded-lg bg-accent-inset border border-accent-soft text-[11px] text-accent-strong mb-2">
+      カテゴリタブは<b>全教職員</b>が見られます（追加・削除は <b>ADMIN のみ</b>）。
+      カテゴリ名は <b>${FACILITY_CATEGORY_NAME_MAX} 文字以内</b>、code は日本語名からも作れる <b>CAT_n</b> を自動採番。
+      <b>施設が残るカテゴリは削除できません</b>（先に施設を他カテゴリへ移動・削除してください）。
+    </div>
+    <form id="facility-cat-add-form" class="flex flex-wrap items-end gap-2 mb-2">
+      <div class="flex-1 min-w-[170px]">
+        <label class="block text-xs font-bold text-soft mb-1">カテゴリ名（${FACILITY_CATEGORY_NAME_MAX}文字以内） <span class="text-danger">*</span></label>
+        <input id="facility-cat-add-name" maxlength="${FACILITY_CATEGORY_NAME_MAX}" required class="w-full bg-surface border border-main rounded-lg p-2 text-xs focus:outline-none focus-border-accent text-main" placeholder="例: 音楽室、武道場">
+      </div>
+      <button type="submit" class="btn-primary py-2 px-3 text-xs font-bold flex items-center gap-1">
+        <i data-lucide="plus" class="w-3.5 h-3.5"></i> 追加
+      </button>
+    </form>
+    <div id="facility-cat-list" class="space-y-2"></div>
+  </div>`;
+}
+
+/**
+ * ADMIN 用のカテゴリマスタ区画をモーダルへ補完する。
+ * 初期生成時は未ログイン (role 不明) のため ADMIN 区画が欠ける → ADMIN として開いた時に追補する
+ */
+function ensureFacilityCategoryAdminSection() {
+  if (!isSystemAdminUser()) return;
+  const body = document.querySelector('#facility-master-modal .modal-body');
+  if (!body || body.querySelector('#facility-cat-add-form')) return;
+  body.insertAdjacentHTML('beforeend', facilityCategoryAdminHtml());
+  body.querySelector('#facility-cat-add-form')?.addEventListener('submit', submitFacilityCategoryAdd);
+  refreshLucideIcons();
 }
 
 /** マスタ管理モーダル DOM (初回のみ生成) */
@@ -848,6 +1051,7 @@ function ensureFacilityMasterDom() {
             </button>
           </form>
           <div id="facility-master-list" class="space-y-2"></div>
+          ${isSystemAdminUser() ? facilityCategoryAdminHtml() : ''}
         </div>
         <div class="modal-footer">
           <button type="button" class="modal-close btn-primary py-2 px-4 text-xs font-bold">閉じる</button>
@@ -950,6 +1154,98 @@ function bindFacilityMasterRows(holder) {
   });
 }
 
+/** 施設カテゴリ一覧（ADMIN 用の削除ボタン付き。カテゴリタブの並び順はこの順） */
+function renderFacilityCategoryList() {
+  const holder = document.getElementById('facility-cat-list');
+  if (!holder) return;
+
+  if (facilityCategories.length === 0) {
+    holder.innerHTML = '<div class="p-3 text-xs text-muted text-center">カテゴリがありません。上のフォームから追加してください。</div>';
+    refreshLucideIcons();
+    return;
+  }
+
+  holder.innerHTML = facilityCategories.map((c, i) => `
+    <div class="facility-cat-row flex flex-wrap items-center gap-2 p-2 rounded-lg border border-divider bg-surface-soft" data-facility-category-code="${escapeHTML(c.code)}">
+      <span class="text-[11px] font-bold text-soft w-5 text-right">${i + 1}</span>
+      <i data-lucide="${c.icon}" class="w-3.5 h-3.5 text-accent shrink-0"></i>
+      <span class="text-xs font-bold text-main shrink-0">${escapeHTML(c.name)}</span>
+      <span class="text-[10px] font-mono text-muted shrink-0">code=${escapeHTML(c.code)}</span>
+      <span class="text-[10px] text-muted shrink-0" title="このカテゴリの施設・備品数">施設 ${c.facility_count} 件</span>
+      ${c.registered ? '' : '<span class="text-[10px] text-muted">(コードのみ・未登録)</span>'}
+      <button type="button" data-action="delete-cat" class="btn-secondary py-1 px-2.5 text-[11px] rounded flex items-center gap-1 text-danger-strong ml-auto">
+        <i data-lucide="trash-2" class="w-3 h-3"></i> 削除
+      </button>
+    </div>`).join('');
+
+  holder.querySelectorAll('[data-action=delete-cat]').forEach((btn) => {
+    const code = String(btn.closest('.facility-cat-row').getAttribute('data-facility-category-code') || '');
+    btn.addEventListener('click', () => deleteFacilityCategoryRow(code));
+  });
+  refreshLucideIcons();
+}
+
+/** カテゴリを追加する (システム管理者 ADMIN のみ)。code は日本語名からも作れる CAT_n を自動採番 */
+async function submitFacilityCategoryAdd(event) {
+  event.preventDefault();
+  if (!isSystemAdminUser()) {
+    showToast('カテゴリの追加はシステム管理者 (ADMIN) のみです。', 'error');
+    return;
+  }
+
+  const nameInput = document.getElementById('facility-cat-add-name');
+  const name = nameInput ? nameInput.value.trim() : '';
+  if (!name) { showToast('カテゴリ名を入力してください。', 'error'); return; }
+  if (name.length > FACILITY_CATEGORY_NAME_MAX) {
+    showToast(`カテゴリ名は ${FACILITY_CATEGORY_NAME_MAX} 文字以内です。`, 'error');
+    return;
+  }
+
+  try {
+    const res = await apiPost('/facilities/categories', { name, code: name });
+    showToast(res.message || `カテゴリ「${name}」を追加しました。`, 'success');
+    if (nameInput) nameInput.value = '';
+    await loadFacilityCategories(true);
+    renderFacilityCategoryList();
+    renderCategoryChips();
+    // カテゴリ select (マスタ行・追加フォーム) へ新カテゴリを反映する
+    renderFacilityMasterList();
+    renderMatrix();
+  } catch (e) {
+    showToast(`追加に失敗しました: ${e.message}`, 'error');
+  }
+}
+
+/** カテゴリを削除する (システム管理者 ADMIN のみ)。施設が残るカテゴリは削除できない */
+async function deleteFacilityCategoryRow(code) {
+  if (!isSystemAdminUser()) {
+    showToast('カテゴリの削除はシステム管理者 (ADMIN) のみです。', 'error');
+    return;
+  }
+
+  const row = facilityCategories.find((c) => c.code === code);
+  const label = row ? row.name : code;
+  const count = row ? Number(row.facility_count) || 0 : 0;
+
+  if (count > 0) {
+    showToast(`カテゴリ「${label}」には施設・備品が ${count} 件残っているため削除できません。先に他カテゴリへ移動してください。`, 'error');
+    return;
+  }
+  if (!window.confirm(`カテゴリ「${label}」を削除しますか？`)) return;
+
+  try {
+    const res = await apiDelete(`/facilities/categories/${code}`);
+    showToast(res.message || `カテゴリ「${label}」を削除しました。`, 'success');
+    await loadFacilityCategories(true);
+    renderFacilityCategoryList();
+    renderCategoryChips();
+    renderFacilityMasterList();
+    renderMatrix();
+  } catch (e) {
+    showToast(`削除に失敗しました: ${e.message}`, 'error');
+  }
+}
+
 /**
  * 施設行を 1 つ上下へ移動し、新しい並び順をサーバーへ保存する
  * @param {string} id 移動する施設 ID
@@ -1009,7 +1305,7 @@ async function submitFacilityMasterAdd(event) {
   }
 }
 
-/** 施設マスタ管理モーダルを開く (教務部のみ) */
+/** 施設マスタ管理モーダルを開く (教務部のみ。ADMIN にはカテゴリマスタ区画も出る) */
 export function openFacilityMasterAdmin() {
   if (!isKyomuUser()) {
     showToast('施設マスタの追加・改名・削除は教務部 (KYOMU) のみです。', 'error');
@@ -1017,6 +1313,10 @@ export function openFacilityMasterAdmin() {
   }
   ensureFacilityMasterDom();
   renderFacilityMasterList();
+  if (isSystemAdminUser()) {
+    ensureFacilityCategoryAdminSection();
+    renderFacilityCategoryList();
+  }
   openModal('facility-master-modal');
   refreshLucideIcons();
 }
@@ -1026,5 +1326,21 @@ export function refreshFacilityMasterUI() {
   const modal = document.getElementById('facility-master-modal');
   if (modal && !modal.classList.contains('hidden')) {
     renderFacilityMasterList();
+    if (isSystemAdminUser()) {
+      ensureFacilityCategoryAdminSection();
+      renderFacilityCategoryList();
+    }
   }
+}
+
+/**
+ * カテゴリマスタ変更の socket 通知受信処理 (タブ・カテゴリ select・マスタ行を再描画)
+ * @returns {Promise<void>}
+ */
+export async function refreshFacilityCategoryUI() {
+  await loadFacilityCategories(true);
+  renderCategoryChips();
+  renderFacilitySelect();
+  renderMatrix();
+  refreshFacilityMasterUI();
 }

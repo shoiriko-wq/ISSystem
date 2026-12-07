@@ -3,6 +3,7 @@
  */
 
 import { APP_CONFIG } from './config.js';
+import { anchorHeaderDropdown } from './header-layout.js';
 
 /**
  * Lucide アイコンの再描画 (動的HTML生成後に呼び出し)
@@ -46,6 +47,8 @@ export function userAvatarHtml({ name = '', avatarUrl = '', size = 'sm' } = {}) 
  * トースト通知メッセージの表示
  * @param {string} message 
  * @param {'info'|'success'|'warning'|'error'} [type='info'] 
+ * @param {Function} [onClick=null] クリック時のアクション。持つトーストだけ pointer-events:auto（クリックを受け取る）
+ * @returns {HTMLElement|undefined} 生成されたトーストノード（#toast-container が無い場合は undefined）
  */
 export function showToast(message, type = 'info', onClick = null) {
   const container = document.getElementById('toast-container');
@@ -70,7 +73,10 @@ export function showToast(message, type = 'info', onClick = null) {
     error: 'border-danger text-danger-strong'
   };
 
-  toast.className = `toast ${colorMap[type] || colorMap.info} cursor-pointer hover-surface transition-all flex items-center justify-between gap-2`;
+  const clickable = typeof onClick === 'function';
+  // アクション（onClick）を持つトーストだけ cursor-pointer（押せるものだけ押せるように見せる）。
+  // 種別で色分けする（UI十条8）。success=緑系・info=青系・warning=黄系・error=赤系。
+  toast.className = `toast ${colorMap[type] || colorMap.info} ${clickable ? 'cursor-pointer' : ''} hover-surface transition-all flex items-center justify-between gap-2`;
   toast.innerHTML = `
     <div class="flex items-center gap-2 overflow-hidden">
       <i data-lucide="${iconMap[type] || 'info'}" class="w-4 h-4 flex-shrink-0"></i>
@@ -85,6 +91,12 @@ export function showToast(message, type = 'info', onClick = null) {
       toast.remove();
     });
   }
+
+  // アクションを持たないトースト（エラー・成功通知）はクリックを受け取らない。
+  // components.css §7 の .toast{pointer-events:auto} をインラインで上書きし、画面右下のトーストが
+  // モーダルやフォームのボタンを実クリックに吸わないようにする（v3.2.2追加9）。
+  // 表示は最前面（#toast-container z-60）のまま。検証 npm run test:ui:toast-modal と npm run test:ui:modal。
+  toast.style.pointerEvents = clickable ? 'auto' : 'none';
 
   container.appendChild(toast);
   refreshLucideIcons();
@@ -104,6 +116,9 @@ export function showToast(message, type = 'info', onClick = null) {
   toast.addEventListener('mouseleave', () => {
     timeoutId = setTimeout(() => fadeOutAndRemove(), 2500);
   });
+
+  // 生成したトーストノードを返す（検証スクリプトがノードを掴んで寸法・pointer-events を実測する）
+  return toast;
 }
 
 // -------------------------------------------------------------
@@ -250,7 +265,10 @@ export function initNotificationCenter() {
   if (notifBtn && notifMenu) {
     notifBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      const opening = notifMenu.classList.contains('hidden');
       notifMenu.classList.toggle('hidden');
+      // ドロップダウンは body 直下の固定レイヤ（#header-dropdown-layer z-70）。開いたときベル枠実測で位置を決める
+      if (opening) anchorHeaderDropdown('notification-dropdown-menu');
       updateNotificationUI();
     });
 

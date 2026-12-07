@@ -373,14 +373,14 @@ export function initDashboardModule() {
              justify-between は見出しと右端の操作部を分ける目的（見出し内のアイコンとタイトルは引き離さない） -->
         <div class="flex items-center justify-between mb-2">
 
-          <h3 class="font-bold text-xs text-main flex items-center gap-2">
+          <h3 class="font-bold text-sm text-main flex items-center gap-2">
             <i data-lucide="check-square" class="w-4 h-4 text-warning shrink-0"></i> 簡易承認
           </h3>
 
-          <button type="button" id="dash-btn-approval" class="btn-secondary py-1.5 px-2 text-[11px] flex items-center justify-center gap-1.5 shrink-0" title="簡易承認カードの一覧を開く">
+          <button type="button" id="dash-btn-approval" class="btn-secondary dash-jump-btn" title="簡易承認カードの一覧を開く">
             <i data-lucide="check-square" class="w-3.5 h-3.5 shrink-0"></i>
-            <span class="pt-0.5 whitespace-nowrap">簡易承認</span>
-            <span id="dash-btn-approval-count" class="font-bold text-warning pt-0.5 whitespace-nowrap">0件</span>
+            <span class="whitespace-nowrap">簡易承認</span>
+            <span id="dash-btn-approval-count" class="font-bold text-warning whitespace-nowrap">0件</span>
           </button>
 
         </div>
@@ -440,7 +440,7 @@ export function initDashboardModule() {
 
           <div id="dash-pinned-bulletins" class="dash-news-list">
 
-            <div class="text-sm text-muted py-4 text-center">読み込み中...</div>
+            <div class="dash-empty">読み込み中...</div>
 
           </div>
 
@@ -463,10 +463,10 @@ export function initDashboardModule() {
 
             </h3>
 
-            <button type="button" id="dash-btn-mail" class="btn-secondary py-1.5 px-2 text-[11px] flex items-center justify-center gap-1.5 shrink-0" title="未読メールの一覧を開く">
+            <button type="button" id="dash-btn-mail" class="btn-secondary dash-jump-btn" title="未読メールの一覧を開く">
               <i data-lucide="mail" class="w-3.5 h-3.5 shrink-0"></i>
-              <span class="pt-0.5 whitespace-nowrap">未読メール</span>
-              <span id="dash-btn-mail-count" class="font-bold text-info pt-0.5 whitespace-nowrap">0件</span>
+              <span class="whitespace-nowrap">未読メール</span>
+              <span id="dash-btn-mail-count" class="font-bold text-info whitespace-nowrap">0件</span>
             </button>
 
           </div>
@@ -474,7 +474,7 @@ export function initDashboardModule() {
           <!-- 一覧は1列（本日の連絡と同一の dash-news-list・gap 0.75rem）。行は面なので指カーソルを出さない -->
           <div id="dash-mail-summary" class="dash-news-list">
 
-            <div class="text-xs text-muted py-4 text-center">読み込み中...</div>
+            <div class="dash-empty">読み込み中...</div>
 
           </div>
 
@@ -502,13 +502,13 @@ export function initDashboardModule() {
 
             </h3>
 
-            <button type="button" id="dash-btn-facility" class="btn-secondary py-1 px-2.5 text-sm shrink-0">予約する</button>
+            <button type="button" id="dash-btn-facility" class="btn-secondary dash-jump-btn">予約する</button>
 
           </div>
 
           <div id="dash-today-facilities" class="dash-facility-list">
 
-            <div class="dash-facility-empty">読み込み中...</div>
+            <div class="dash-empty">読み込み中...</div>
 
           </div>
 
@@ -528,13 +528,13 @@ export function initDashboardModule() {
 
             </h3>
 
-            <button id="dash-btn-schedule" class="text-xs text-accent-alt hover:underline">カレンダー</button>
+            <button type="button" id="dash-btn-schedule" class="btn-secondary dash-jump-btn">カレンダー</button>
 
           </div>
 
           <div id="dash-today-schedules" class="space-y-2 text-xs">
 
-            <div class="text-muted py-2 text-center">本日の行事は登録されていません</div>
+            <div class="dash-empty">本日の行事は登録されていません</div>
 
           </div>
 
@@ -552,8 +552,8 @@ export function initDashboardModule() {
 
             </h3>
 
-            <button type="button" id="dash-btn-news-share" class="btn-secondary py-1 px-2.5 text-sm shrink-0 flex items-center gap-1.5" title="記事URLをピノックアップ教育ニュースへ共有（リンク追加）">
-              <i data-lucide="share-2" class="w-3.5 h-3.5"></i> 記事を共有
+            <button type="button" id="dash-btn-news-share" class="btn-secondary dash-jump-btn" title="記事URLをピノックアップ教育ニュースへ共有（リンク追加）">
+              <i data-lucide="share-2" class="w-3.5 h-3.5 shrink-0"></i> 記事を共有
             </button>
 
           </div>
@@ -561,7 +561,7 @@ export function initDashboardModule() {
           <!-- 一覧は1列（本日の連絡と同一の dash-news-list・gap 0.75rem）。2列にはしない -->
           <div id="dash-news-summary" class="dash-news-list">
 
-            <div class="text-xs text-muted py-4 text-center">ニュースを取得中...</div>
+            <div class="dash-empty">ニュースを取得中...</div>
 
           </div>
 
@@ -955,7 +955,7 @@ function renderDashTodayBulletins() {
 
   if (todays.length === 0) {
 
-    listEl.innerHTML = '<p class="text-sm text-muted text-center py-2">本日の連絡はありません。</p>';
+    listEl.innerHTML = '<p class="dash-empty">本日の連絡はありません。</p>';
 
     return;
 
@@ -1143,7 +1143,7 @@ export async function loadDashboardData() {
           `;
         }).join('');
       } else {
-        facEl.innerHTML = '<div class="dash-facility-empty">本日の施設物品予約はありません</div>';
+        facEl.innerHTML = '<div class="dash-empty">本日の施設物品予約はありません</div>';
       }
 
       // 行クリック → 施設タブ（本日指定でタイムラインを表示）
@@ -1153,7 +1153,7 @@ export async function loadDashboardData() {
 
     } catch (e) {
 
-      facEl.innerHTML = '<div class="dash-facility-empty">予約データの取得に失敗しました</div>';
+      facEl.innerHTML = '<div class="dash-empty">予約データの取得に失敗しました</div>';
 
     }
 
@@ -1251,7 +1251,7 @@ export function renderDashMailSummary(s = mailSummary) {
   const listEl = document.getElementById('dash-mail-summary');
   if (!listEl) return;
   if (!s.latest.length) {
-    listEl.innerHTML = '<div class="dash-mail-empty">未読メールはありません</div>';
+    listEl.innerHTML = '<div class="dash-empty">未読メールはありません</div>';
     return;
   }
   listEl.innerHTML = s.latest.map((m) => `
@@ -1714,7 +1714,7 @@ function renderDashNewsSummary() {
   if (!el) return;
 
   if (sharedLinks.length === 0) {
-    el.innerHTML = '<div class="text-xs text-muted py-4 text-center">共有された記事はまだありません。</div>';
+    el.innerHTML = '<div class="dash-empty">共有された記事はまだありません。</div>';
     refreshLucideIcons();
     return;
   }

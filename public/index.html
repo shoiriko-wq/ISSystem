@@ -132,51 +132,35 @@
       <span>サーバーとの接続が切断されました。再接続を試みています...</span>
     </div>
 
-    <!-- Header -->
-    <header class="app-header h-16 shrink-0 border-b border-divider flex items-center justify-between px-4 sticky top-0 z-30 shadow-md bg-surface-strong">
-      <div class="flex items-center gap-4">
-        <div class="flex items-center gap-2">
-          <i data-lucide="school" class="w-7 h-7 text-accent"></i>
-          <span class="font-extrabold text-lg tracking-wide text-accent-strong">ISSystem</span>
-        </div>
+    <!-- Header（1行固定。幅が狭くなったら 天気 → 日時 → 更新履歴 の順に枠を隠す＝header-layout.js。幅が広がれば再表示） -->
+    <header id="app-header" class="app-header h-16 shrink-0 border-b border-divider flex items-center justify-between px-4 sticky top-0 z-30 shadow-md bg-surface-strong whitespace-nowrap overflow-hidden" data-header-tier="0">
+      <div id="header-title" class="header-title flex items-center gap-2 shrink-0 min-w-0 whitespace-nowrap">
+        <i data-lucide="school" class="w-7 h-7 text-accent shrink-0"></i>
+        <span class="font-extrabold text-lg tracking-wide text-accent-strong whitespace-nowrap">ISSystem</span>
       </div>
 
-      <!-- ヘッダー右側ツールバー -->
-      <div class="flex items-center gap-3 text-xs">
-        <!-- 天気情報 (クリックで天気詳細モーダルを開く独立枠) -->
-        <button id="weather-widget-btn" class="header-widget" type="button" title="天気詳細を表示" aria-label="天気情報">
-          <span id="weather-widget" class="text-soft flex items-center gap-1"><i data-lucide="cloud" class="w-4 h-4 text-muted"></i> 天気不明 --℃</span>
+      <!-- ヘッダー右側ツールバー（1行。縮小優先度: 各枠は縮まない。残りはツールバーの min-width:0 と header の overflow で吸収） -->
+      <div id="header-toolbar" class="header-toolbar flex items-center gap-3 text-xs min-w-0 justify-end">
+        <!-- 天気情報 (クリックで天気詳細モーダルを開く独立枠)。1番目に隠れる枠 -->
+        <button id="weather-widget-btn" class="header-widget header-tier-item shrink-0" type="button" title="天気詳細を表示" aria-label="天気情報" data-header-tier="1">
+          <span id="weather-widget" class="text-soft flex items-center gap-1"><i data-lucide="cloud" class="w-4 h-4 text-muted shrink-0"></i> 天気不明 --℃</span>
         </button>
 
-        <!-- 時計 (年月日・曜日(英語) + 時刻、JST) -->
-        <div class="header-widget header-widget--static" title="現在表示している日付と時刻（日本標準時）">
+        <!-- 時計 (年月日・曜日(英語) + 時刻、JST)。2番目に隠れる枠 -->
+        <div id="header-clock" class="header-widget header-widget--static header-tier-item shrink-0" title="現在表示している日付と時刻（日本標準時）" data-header-tier="2">
           <span id="clock-widget" class="font-mono font-bold text-accent-strong">2026-11-06 Fri 00:00:00</span>
         </div>
 
-
-        <!-- 未読通知ベル -->
-        <div class="relative">
+        <!-- 未読通知ベル（リアルタイム通知・更新履歴）。3番目に隠れる枠 -->
+        <div id="header-notifications" class="header-tier-item relative shrink-0" data-header-tier="3">
           <button id="notification-btn" class="icon-btn relative p-2 rounded-lg bg-surface hover-surface-strong text-soft" title="リアルタイム通知・更新履歴">
             <i data-lucide="bell" class="w-4 h-4"></i>
             <span id="notification-badge" class="absolute -top-1 -right-1 w-4 h-4 bg-danger text-main rounded-full text-[9px] font-bold flex items-center justify-center hidden">0</span>
           </button>
-
-          <!-- 通知履歴ドロップダウン -->
-          <div id="notification-dropdown-menu" class="hidden absolute right-0 mt-2 w-80 bg-elevated border-main rounded-xl shadow-2xl py-2 z-50 text-xs">
-            <div class="flex items-center justify-between px-4 pb-2 mb-2 border-b border-divider">
-              <span class="font-bold text-main flex items-center gap-1.5">
-                <i data-lucide="bell" class="w-3.5 h-3.5 text-accent"></i> リアルタイム通知・更新履歴
-              </span>
-              <button id="notification-clear-all" class="text-[10px] text-muted hover-text-main transition-colors">すべて既読</button>
-            </div>
-            <div id="notification-list" class="max-h-72 overflow-y-auto divide-y divide-divider">
-              <div class="px-4 py-6 text-center text-muted text-[11px]">新着の通知はありません</div>
-            </div>
-          </div>
         </div>
 
-        <!-- ユーザー情報 & ドロップダウンメニュー -->
-        <div class="relative pl-2 border-l border-main">
+        <!-- ユーザー情報 & ドロップダウンメニュー（最後尾。幅が足りなくなっても隠さない） -->
+        <div id="header-user" class="header-user relative pl-2 border-l border-main shrink-0">
           <button id="user-menu-btn" class="flex items-center gap-2 hover:opacity-80 transition-opacity focus:outline-none px-2 py-1 rounded-lg bg-surface border border-main">
             <div id="header-user-avatar" class="w-6 h-6 rounded-full bg-accent-soft border border-accent flex items-center justify-center text-accent-strong font-bold overflow-hidden text-xs">
               <i data-lucide="user" class="w-3.5 h-3.5"></i>
@@ -184,23 +168,6 @@
             <span id="current-user-badge" class="font-semibold text-main">教員</span>
             <i data-lucide="chevron-down" class="w-3 h-3 text-muted"></i>
           </button>
-
-          <!-- ドロップダウンポップアップメニュー -->
-          <div id="user-dropdown-menu" class="hidden absolute right-0 mt-2 w-48 bg-elevated border-main rounded-xl shadow-2xl py-1 z-50 text-xs whitespace-nowrap">
-            <button id="menu-profile-btn" class="w-full text-left px-4 py-2.5 flex items-center gap-2 text-main hover-surface transition-colors">
-              <i data-lucide="user-pen" class="w-4 h-4 text-accent"></i> プロフィール編集
-            </button>
-            <button id="menu-users-manage-btn" class="w-full text-left px-4 py-2.5 flex items-center gap-2 text-main hover-surface transition-colors">
-              <i data-lucide="users" class="w-4 h-4 text-success"></i> ユーザー管理
-            </button>
-            <button id="menu-theme-btn" class="w-full text-left px-4 py-2.5 flex items-center gap-2 text-main hover-surface transition-colors">
-              <i data-lucide="palette" class="w-4 h-4 text-accent"></i> 配色テーマ設定
-            </button>
-            <div class="border-t border-divider my-1"></div>
-            <button id="logout-btn" class="w-full text-left px-4 py-2.5 flex items-center gap-2 text-danger hover-surface transition-colors">
-              <i data-lucide="log-out" class="w-4 h-4"></i> ログアウト (退出)
-            </button>
-          </div>
         </div>
       </div>
     </header>
@@ -939,15 +906,17 @@
     </div>
   </div>
 
-  <!-- 配色テーマ設定モーダル（アカウント名ドロップダウンから開く） -->
+  <!-- テーマ設定モーダル（アカウント名ドロップダウンから開く。サイズと配色の2区画。選択は自動保存） -->
   <div id="theme-modal" class="modal-overlay hidden">
     <div class="modal-card modal-card--compact">
       <div class="modal-header">
-        <h3 class="modal-title"><i data-lucide="palette" class="w-5 h-5 text-accent"></i> 配色テーマ設定</h3>
+        <h3 class="modal-title"><i data-lucide="settings-2" class="w-5 h-5 text-accent"></i> テーマ設定</h3>
         <button type="button" class="modal-close modal-close-x" aria-label="閉じる" title="閉じる"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
       <div class="modal-body">
-        <p class="text-xs text-muted mb-4">お好みの配色テーマを選択してください。選択内容は自動保存されます。</p>
+        <h4 class="flex items-center gap-1.5 mb-2 text-main text-xs font-bold"><i data-lucide="zoom-in" class="w-4 h-4 text-accent"></i>サイズ</h4>
+        <div id="size-modal-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4"></div>
+        <h4 class="flex items-center gap-1.5 mb-2 text-main text-xs font-bold"><i data-lucide="palette" class="w-4 h-4 text-accent"></i>配色</h4>
         <div id="theme-modal-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
       </div>
       <div class="modal-footer">
@@ -971,9 +940,6 @@
         <button class="absence-filter-btn py-1 px-2.5 rounded-lg border border-main text-muted hover-text-main transition-colors" data-absence-filter="LEAVE">年休等</button>
         <button class="absence-filter-btn py-1 px-2.5 rounded-lg border border-main text-muted hover-text-main transition-colors" data-absence-filter="TRIP">出張</button>
         <span class="text-muted ml-auto font-mono text-[10px]" id="absence-filter-note">表示: すべて (0 件)</span>
-        <button id="absence-btn-refresh" class="btn-secondary py-1 px-2.5 text-[11px] flex items-center gap-1" title="対象日の登録一覧を再読み込み">
-          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> 再読込
-        </button>
       </div>
 
       <!-- ② 登録一覧（カードは 区分・対象日・期間・登録者 を表示） -->
@@ -1158,8 +1124,54 @@
 
   <!-- トースト通知コンテナ（画面右下。左下は収納サイドバーのせり出しとチャット左カラムの
        フッター（目のマーク等）を覆って実クリックがトーストに当たるため、右下へ置く。
-       z-40 = モーダル（z-50）の下、収納サイドバー（z-30）の上） -->
-  <div id="toast-container" class="fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2 pointer-events-none"></div>
+       z-[60] = モーダル（z-50）より手前（モーダル操作中のエラートーストが見える）、
+       収納サイドバーのせり出し（z-30）と画面下バー（z-40）の上。コンテナは pointer-events:none
+       なのでトースト本体以外の実クリックはモーダルへ届く。寸法と重なりは components.css §7 で
+       !important により確定させる（Tailwind CDN の JIT 読み込み順に依存しない）。
+       検証 npm run test:ui:toast-modal と npm run test:ui:modal） -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-[60] flex flex-col items-end gap-2 pointer-events-none"></div>
+
+  <!-- ヘッダーのドロップダウン（通知履歴・アカウントメニュー）。ヘッダー枠は1行固定で overflow:hidden
+       （header-layout.js の段階的非表示）なので、ヘッダー内の absolute 子はヘッダー枠にクリップされ、
+       かつヘッダーの stacking context（z-30）内で描画される＝本体コンテンツ（main のカード・画面下バー z-40・
+       施設タイムライン sticky ヘッダー z-50）に隠れてユーザーに見えない（2026-12-06 実測: 通知 dd rect
+       64-211px・ヘッダー下辺 70px、中心の elementFromPoint は main のカード）。
+       → ドロップダウンは body 直下の #header-dropdown-layer（fixed・z-70＝モーダル z-50 とトースト z-60 より上）へ置く。
+       レイヤは画面全領域を覆うので pointer-events:none（素通し）、ドロップダウンだけ pointer-events:auto。
+       位置 top/left はアンカーボタン（data-header-anchor）の px 実測で header-layout.js が決める（しきい値ハードコードなし）。
+       検証 npm run test:ui:header-dropdown と npm run test:ui:header-layout -->
+  <div id="header-dropdown-layer" class="header-dropdown-layer">
+    <!-- 通知履歴ドロップダウン（アンカー: ヘッダーのベル枠 #notification-btn）。ベル枠が tier で隠れたら
+         ドロップダウンも一緒に閉じる（header-layout.js の reanchor） -->
+    <div id="notification-dropdown-menu" class="header-dropdown hidden w-80 bg-elevated border-main rounded-xl shadow-2xl py-2 text-xs" data-header-anchor="notification-btn">
+      <div class="flex items-center justify-between px-4 pb-2 mb-2 border-b border-divider">
+        <span class="font-bold text-main flex items-center gap-1.5">
+          <i data-lucide="bell" class="w-3.5 h-3.5 text-accent"></i> リアルタイム通知・更新履歴
+        </span>
+        <button id="notification-clear-all" class="text-[10px] text-muted hover-text-main transition-colors">すべて既読</button>
+      </div>
+      <div id="notification-list" class="max-h-72 overflow-y-auto divide-y divide-divider">
+        <div class="px-4 py-6 text-center text-muted text-[11px]">新着の通知はありません</div>
+      </div>
+    </div>
+
+    <!-- アカウントメニュー（アンカー: ヘッダーのアカウント枠 #user-menu-btn。アカウント枠は常時表示） -->
+    <div id="user-dropdown-menu" class="header-dropdown hidden w-48 bg-elevated border-main rounded-xl shadow-2xl py-1 text-xs whitespace-nowrap" data-header-anchor="user-menu-btn">
+      <button id="menu-profile-btn" class="w-full text-left px-4 py-2.5 flex items-center gap-2 text-main hover-surface transition-colors">
+        <i data-lucide="user-pen" class="w-4 h-4 text-accent"></i> プロフィール編集
+      </button>
+      <button id="menu-users-manage-btn" class="w-full text-left px-4 py-2.5 flex items-center gap-2 text-main hover-surface transition-colors">
+        <i data-lucide="users" class="w-4 h-4 text-success"></i> ユーザー管理
+      </button>
+      <button id="menu-theme-btn" class="w-full text-left px-4 py-2.5 flex items-center gap-2 text-main hover-surface transition-colors">
+        <i data-lucide="settings-2" class="w-4 h-4 text-accent"></i> テーマ設定
+      </button>
+      <div class="border-t border-divider my-1"></div>
+      <button id="logout-btn" class="w-full text-left px-4 py-2.5 flex items-center gap-2 text-danger hover-surface transition-colors">
+        <i data-lucide="log-out" class="w-4 h-4"></i> ログアウト (退出)
+      </button>
+    </div>
+  </div>
 
 </body>
 </html>

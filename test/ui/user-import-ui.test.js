@@ -176,6 +176,7 @@ describe('CSV 一括登録 UI (v3.1.15 §5)', () => {
     await page.goto(BASE, { waitUntil: 'networkidle2' });
   });
 
+  // 後片付けは 6 件の UI 削除 + browser.close で 90s を超える実測 → hook に 180s を与える（削除・スキップはしない）
   afterAll(async () => {
     if (!browser) return;
     try {
@@ -189,7 +190,7 @@ describe('CSV 一括登録 UI (v3.1.15 §5)', () => {
     }
     console.log('--- browser console/pageerror (末尾60件) ---\n' + logs.slice(-60).join('\n'));
     await browser.close();
-  });
+  }, 180000);
 
   it('1. 教務部の CSV 取り込みカード UI (テンプレート→プレビュー→承認行の確定→閉じても再出せる)', async () => {
     await loginUI(KYOMU.code, KYOMU.pw);

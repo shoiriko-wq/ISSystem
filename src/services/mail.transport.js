@@ -361,6 +361,19 @@ class ImapSession {
     return { exists, uidNext, uidValidity };
   }
 
+  /** LIST "" "*" → 全フォルダ一覧 (INBOX とサブフォルダ、special-use フラグ \Drafts / \Trash / \Sent を判別) */
+  async listFolders() {
+    const res = await this.command('LIST "" "*"');
+    if (res.status !== 'OK') throw new Error(`IMAP フォルダ一覧を取れません: ${res.text}`);
+    return parseListResponse(res.all);
+  }
+
+  /** CREATE → フォルダを作る (Dovecot の Maildir++ はサブフォルダを後から作れる。既存は OK で返る) */
+  async createFolder(folder) {
+    const res = await this.command(`CREATE ${imapQuote(folder)}`);
+    return { ok: res.status === 'OK', text: res.text };
+  }
+
   /** IDLE 開始 (tag IDLE → '+ idling' を待つ)。tag を返す */
   async idleStart() {
     const tag = `a${this.tagIndex}`;
@@ -416,13 +429,16 @@ class ImapSession {
     return [...new Set(extractUids(res.all))].sort((a, b) => a - b);
   }
 
-  /** 1 UID の本文テキスト (text/plain パートを優先。無ければ全文を解析し HTML をタグ除去) */
+  /** 1 UID の本文テキスト (text/plain パートを優先。無ければ全文を解析し HTML をプレーンテキストへ変換) */
   async fetchBodyText(uid) {
     const text = await this.command(`UID FETCH ${uid} (BODY.PEEK[TEXT])`);
     if (text.status === 'OK' && text.literal && text.literal.trim()) {
-      return { body: decodePart(text.literal, '7bit', 'utf-8').replace(/\r\n/g, '\n').replace(/\s+$/, ''), html_stripped: false };
+      const raw = decodePart(text.literal, '7bit', 'utf-8').replace(/\r\n/g, '\n').replace(/\s+$/, '');
+      // BODY.PEEK[TEXT] は text/plain が無い HTML 専用メールの本文も返す → タグが生文字列のまま残らないよう変換
+      if (!looksLikeHtml(raw)) return { body: raw, html_stripped: false };
+      return { body: htmlToText(raw), html_stripped: true };
     }
-    // text/plain が無い (HTML 専用メール) → 全文を解析してタグ除去
+    // text/plain が無い (HTML 専用メール) → 全文を解析してプレーンテキスト化
     const full = await this.command(`UID FETCH ${uid} (BODY.PEEK[])`);
     const raw = full.literal || '';
     const parsed = parseMessage(raw, parseInternalDate(full.all));
@@ -632,6 +648,57 @@ function imapQuote(value) {
   return `"${String(value).replace(/[\\"]/g, (m) => `\\${m}`)}"`;
 }
 
+/** IMAP の quoted string を素の文字列へ戻す ("..\"..". と \\ を扱う。非 quoted はそのまま) */
+function unquoteImapString(value) {
+  const s = String(value ?? '').trim();
+  if (!s.startsWith('"')) return s;
+  const end = s.lastIndexOf('"');
+  const inner = s.slice(1, end > 0 ? end : undefined);
+  return inner.replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+}
+
+/**
+ * LIST フラグ文字列から special-use フォルダ種別 (RFC 6154 / Gmail) を取り出す。
+ * \Drafts → 'drafts' / \Trash → 'trash' / \Sent → 'sent' / \Spam → 'junk'。
+ * Dovecot の special-use キーワード設定はバックスラッシュ無しでも同じ名前で出るので両方許す。
+ */
+export function specialUseFolder(flagsText) {
+  const flags = String(flagsText ?? '').split(/\s+/).map((f) => f.trim().replace(/^\\+/, '').toLowerCase());
+  if (flags.includes('drafts')) return 'drafts';
+  if (flags.includes('trash')) return 'trash';
+  if (flags.includes('sent')) return 'sent';
+  if (flags.includes('spam')) return 'junk';
+  return null;
+}
+
+/**
+ * `* LIST (flags) "区切り" "フォルダ名"` 応答 (LIST "" "*" の全応答) をパースする。
+ * 名前が quoted ("[Gmail]/Drafts") でも非 quoted (INBOX) でも取れる。\Noselect は閲覧対象から除く。
+ * @returns {Array<{name:string, flags:string[], delimiter:string, special:string|null}>}
+ */
+export function parseListResponse(all) {
+  const out = [];
+  const seen = new Set();
+  for (const line of String(all ?? '').split('\n')) {
+    const m = /^\* LIST\s+\(([^)]*)\)\s+(\S+)\s+("(?:[^"]*)"|[^\s]+)\s*$/i.exec(line);
+    if (!m) continue;
+    const flags = m[1].split(/\s+/).map((f) => f.trim()).filter(Boolean);
+    const name = unquoteImapString(m[3]);
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (flags.some((f) => f.replace(/^\\+/, '').toLowerCase() === 'noselect')) continue;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      name,
+      flags,
+      delimiter: unquoteImapString(m[2]) || '.',
+      special: specialUseFolder(flags.join(' ')),
+    });
+  }
+  return out;
+}
+
 /** 文字セット名を TextDecoder ラベルへ寄せる（日本語メールの主流文字セット） */
 function decodeCharset(bytes, charset) {
   const label = String(charset || 'utf-8').trim().toLowerCase();
@@ -659,6 +726,42 @@ function decodePart(body, cte, charset) {
     ? Buffer.from(String(body).replace(/\s+/g, ''), 'base64')
     : Buffer.from(qpDecode(String(body)), 'latin1');
   return decodeCharset(bytes, charset);
+}
+
+/** 行・ブロック境界を作る HTML タグ名（閉じタグと開きタグの両方で改行化する） */
+const HTML_BLOCK_TAGS = new Set(['p', 'div', 'li', 'ul', 'ol', 'table', 'tr', 'td', 'th', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'section', 'article', 'header', 'footer', 'body', 'html', 'form', 'pre', 'center', 'dt', 'dd', 'dl']);
+
+const HTML_ENTITIES = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", ensp: ' ', emsp: ' ', ndash: '-', mdash: '-', hellip: '...', ldquo: '"', rdquo: '"', lsquo: "'", rsquo: "'", middot: '・' };
+
+/** 文字参照 (&nbsp; ・ &#39; ・ &#x27;) を文字へ戻す */
+function decodeEntities(text) {
+  const code = (n) => (Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : ' ');
+  return String(text)
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => code(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => code(parseInt(d, 10)))
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&(amp|lt|gt|quot|apos|ensp|emsp|ndash|mdash|hellip|ldquo|rdquo|lsquo|rsquo|middot);/gi, (_, n) => HTML_ENTITIES[n.toLowerCase()] ?? ' ');
+}
+
+/** テキストが HTML メール本文らしきタグを含むか（text/plain に偶発的な "<...>" を誤検知しないよう既知タグ名だけ見る） */
+export function looksLikeHtml(text) {
+  return /<\/?(?:html|body|p|div|span|a|img|table|tr|td|br|li|ul|ol|h[1-6]|font|style|script|meta|title|head|b|i|u|strong|em|pre|blockquote|hr|form|center)\b/i.test(String(text || ''));
+}
+
+/** HTML メール本文をプレーンテキストへ変換 (script/style とコメントを捨てる・br とブロック境界は改行・タグ除去・文字参照 decode) */
+export function htmlToText(html) {
+  let t = String(html || '');
+  t = t.replace(/<!--[\s\S]*?(?:-->|$)/g, ' ');
+  t = t.replace(/<style[\s\S]*?(?:<\/style>|$)/gi, ' ');
+  t = t.replace(/<script[\s\S]*?(?:<\/script>|$)/gi, ' ');
+  t = t.replace(/<\/?[^>]*>/g, (tag) => {
+    const name = ((/^<\/?\s*([a-zA-Z0-9]+)/.exec(tag) || [])[1] || '').toLowerCase();
+    if (!name) return ' ';
+    if (name === 'br' || name === 'hr') return '\n';
+    return HTML_BLOCK_TAGS.has(name) ? '\n' : ' ';
+  });
+  t = decodeEntities(t);
+  return t.replace(/[ \t]+/g, ' ').replace(/[ \t]*\n[ \t]*/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 /** RFC2047 エンコードワード (=?UTF-8?B?...?=) をデコード */
@@ -718,8 +821,9 @@ export function parseMessage(raw, internaldate = null) {
   const contentType = headers['content-type'] || 'text/plain';
   const topCharset = (/charset="?([^"\s;]+)"?/i.exec(contentType) || [])[1] || 'utf-8';
 
-  // multipart/alternative: text/plain を探す (無ければ text/html をタグ除去)
+  // multipart/alternative: text/plain を探す (無ければ text/html をプレーンテキストへ変換)
   let bodyText = '';
+  let htmlStripped = false; // 本文が HTML でタグ除去された（UI は「HTML メールをプレーンテキスト表示へ変換」の帯を出す）
   if (/multipart/i.test(contentType)) {
     const boundary = (/boundary="?([^"\s;]+)"?/i.exec(contentType) || [])[1];
     if (boundary) {
@@ -743,13 +847,18 @@ export function parseMessage(raw, internaldate = null) {
           if (!/text\/html/i.test(ph)) continue;
           const pcte = (/content-transfer-encoding:\s*([^\r\n]+)/i.exec(ph) || [])[1] || '7bit';
           const pcharset = (/charset="?([^"\s;]+)"?/i.exec(ph) || [])[1] || topCharset;
-          bodyText = decodePart(part.slice(psep).replace(/^\r?\n\r?\n/, ''), pcte, pcharset).replace(/<[^>]*>/g, ' ').replace(/\n\s*\n/g, '\n').trim();
+          bodyText = htmlToText(decodePart(part.slice(psep).replace(/^\r?\n\r?\n/, ''), pcte, pcharset));
+          htmlStripped = true;
           break;
         }
       }
     }
   } else {
     bodyText = decodePart(bodyPart, headers['content-transfer-encoding'] || '7bit', topCharset);
+    if (/text\/html/i.test(contentType)) {
+      bodyText = htmlToText(bodyText);
+      htmlStripped = true;
+    }
   }
 
   // 差出人 "表示名 <address>" を分離
@@ -766,6 +875,7 @@ export function parseMessage(raw, internaldate = null) {
     sender_email: addr.toLowerCase(),
     subject: decodeHeaderWord(headers['subject'] || ''),
     body: bodyText.replace(/\r\n/g, '\n').replace(/\s+$/, ''),
+    html_stripped: htmlStripped,
     received_at: receivedAt,
     // 返信・転送の threading 用 (ヘッダーの Message-ID と In-Reply-To をキー名で返す)
     message_id: headers['message-id'] || null,
@@ -1081,6 +1191,30 @@ export async function imapAppend({ host, port, tlsMode, user, password, folder =
   }
 }
 
+/** IMAP: フォルダ一覧を LIST "" "*" で取る (special-use フラグ付き。下書き・ごみ箱・送信済みの実名解決に使う) */
+export async function imapListFolders({ host, port, tlsMode, user, password, timeoutMs = DEFAULT_TIMEOUT_MS }) {
+  const session = new ImapSession({ host, port, tlsMode, user, password, timeoutMs });
+  await session.connect();
+  try {
+    return await session.listFolders();
+  } finally {
+    await session.logout();
+  }
+}
+
+/** IMAP: フォルダを作る (CREATE)。Dovecot の Maildir++ は [Gmail]/Drafts のようなサブフォルダを後から作れる */
+export async function imapCreateFolder({ host, port, tlsMode, user, password, folder, timeoutMs = DEFAULT_TIMEOUT_MS }) {
+  const session = new ImapSession({ host, port, tlsMode, user, password, timeoutMs });
+  await session.connect();
+  try {
+    const created = await session.createFolder(folder);
+    if (!created.ok) throw new Error(`フォルダ「${folder}」を作れません: ${created.text}`);
+    return true;
+  } finally {
+    await session.logout();
+  }
+}
+
 /** IMAP: メッセージをフォルダ間で移動する (UID COPY → 元フォルダで \Deleted フラグ + UID EXPUNGE) */
 export async function imapMoveMessage({ host, port, tlsMode, user, password, fromFolder, toFolder, uid, timeoutMs = DEFAULT_TIMEOUT_MS }) {
   const session = new ImapSession({ host, port, tlsMode, user, password, timeoutMs });
@@ -1233,4 +1367,4 @@ export async function smtpSend({ host, port, tlsMode, user, password, from, to, 
   }
 }
 
-export default { probeImap, probeSmtp, imapFetchMessages, imapAppend, imapMarkSeen, smtpSend, parseMessage, buildRawMessage, imapSetKeywords, extractMessageId, imapFetchUnseenEnvelopePage, imapFetchLatestEnvelopePage };
+export default { probeImap, probeSmtp, imapFetchMessages, imapAppend, imapMarkSeen, smtpSend, parseMessage, buildRawMessage, imapSetKeywords, extractMessageId, imapFetchUnseenEnvelopePage, imapFetchLatestEnvelopePage, imapListFolders, imapCreateFolder, parseListResponse, specialUseFolder };

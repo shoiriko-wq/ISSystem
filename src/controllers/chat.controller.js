@@ -461,7 +461,50 @@ export const chatController = {
   async attachChatFiles(req, res) {
     try {
       const user = req.user || { id: 'kyomu01', name: '教務 主任' };
-      const result = await chatService.attachFiles(req, user, req.params.channelId);
+      const channelId = req.params.channelId;
+      const result = await chatService.attachFiles(req, user, channelId);
+
+      // WebSocket 配信（本文送信と同じ chat:message に添付メタを載せる。画面外メンバーへトーストと未読絶対値も送る）
+      let channelName = 'チャット';
+      try {
+        const channel = await chatModel.findChannelById(channelId);
+        if (channel && channel.name) {
+          channelName = channel.name;
+        }
+      } catch (err) {}
+
+      try {
+        const io = req.app ? req.app.get('io') : null;
+        if (io) {
+          const messageWithAttachments = { ...result.message, attachments: result.attachments };
+          io.to(`chat:channel:${channelId}`).emit('chat:message', {
+            channelId,
+            channelName,
+            message: messageWithAttachments,
+          });
+
+          await broadcastChatToast(io, {
+            channelId,
+            channelName,
+            createdMessage: messageWithAttachments,
+            senderUser: user,
+          });
+
+          // 新着でメンバーの未読バッヂを絶対値（unreadCount）で同期する（sendMessage と同じ契約）
+          const unreadRows = await chatModel.countUnreadsForMembers(channelId);
+          const senderKeys = new Set([String(user?.id), String(result.message?.sender_id ?? user?.id)]);
+          unreadRows.forEach(({ userId: memberId, unreadCount }) => {
+            if (senderKeys.has(String(memberId))) return;
+            io.to(`user:${memberId}`).emit('chat:unread_count_updated', {
+              channelId,
+              unreadCount,
+            });
+          });
+        }
+      } catch (wsErr) {
+        console.warn('[Socket Broadcast Warning]', wsErr.message);
+      }
+
       return res.status(201).json({
         success: true,
         message: `${result.attachments.length} 件の添付を投稿しました。`,

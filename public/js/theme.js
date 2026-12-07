@@ -3,8 +3,86 @@
  */
 
 import { APP_CONFIG } from './config.js';
-import { state, setThemeState } from './state.js';
+import { state, setThemeState, setSizeState } from './state.js';
 import { openModal, closeModal, showToast } from './ui-helpers.js';
+
+/**
+ * サイズプリセット（html font-size のプリセット＝rem 基準の余白・アイコン・カードが一起に伸縮する）
+ * scale は px 直書きの锚（収納サイドバー 67.25px・未読バッヂ・共有リンク見出し・未読メール行）を
+ * 同じ係数で伸縮させるための CSS 変数 --size-scale の値（readability.css §1 が html クラスで定義する）。
+ * 既定は標準 17.5px（フルHD のサイズ感）。コンパクトは HD（1366×768）で大きく感じる方向け。
+ */
+export const SIZE_PRESETS = [
+  { id: 'compact',  name: 'コンパクト', px: 15.75, scale: 0.9,  class: 'ui-size-compact',  hint: 'HD 1366×768' },
+  { id: 'standard', name: '標準',       px: 17.5,  scale: 1,    class: 'ui-size-standard', hint: 'フルHD 1920×1080' },
+  { id: 'large',    name: '大きめ',     px: 19.6,  scale: 1.12, class: 'ui-size-large',    hint: '視認性重視' },
+  { id: 'xl',       name: '拡大',       px: 21,    scale: 1.2,  class: 'ui-size-xl',       hint: '大きく読む' }
+];
+
+const ALL_SIZE_CLASSES = SIZE_PRESETS.map((p) => p.class);
+
+/**
+ * サイズの適用（html クラスと data-ui-size フック。rem 基準の寸法が一斉に伸縮する）
+ * @param {string} sizeId
+ */
+export function applySize(sizeId) {
+  const htmlEl = document.documentElement;
+
+  // 既存のサイズクラスを消去
+  ALL_SIZE_CLASSES.forEach((c) => htmlEl.classList.remove(c));
+
+  const preset = SIZE_PRESETS.find((p) => p.id === sizeId)
+    || SIZE_PRESETS.find((p) => p.id === APP_CONFIG.DEFAULT_SIZE)
+    || SIZE_PRESETS[1];
+
+  htmlEl.classList.add(preset.class);
+  // 寸法実測と CSS フック用の属性（検証スクリプトが読む）
+  htmlEl.dataset.uiSize = preset.id;
+
+  // ステートおよびLocalStorageへの保存（次回読み込み時から適用）
+  setSizeState(preset.id);
+
+  updateSizeSelection(preset.id);
+
+  // ヘッダーの寸法実測へ通知（--size-scale でヘッダー項目の自然幅も一斉に伸縮する＝header-layout.js）
+  document.dispatchEvent(new CustomEvent('ui-size-changed', { detail: { sizeId: preset.id } }));
+}
+
+/**
+ * サイズグリッドの選択状態を描画（配色グリッドと同一の accent 枠＋ring）
+ */
+function updateSizeSelection(activeId) {
+  document.querySelectorAll('.size-select-btn').forEach((btn) => {
+    const active = btn.getAttribute('data-size-set') === activeId;
+    btn.classList.toggle('border-accent', active);
+    btn.classList.toggle('ring-accent', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+
+/**
+ * サイズ選択グリッドを動的生成（名・向け・root font-size の px を出す）
+ */
+function renderSizeOptions() {
+  const grid = document.getElementById('size-modal-grid');
+  if (!grid) return;
+
+  grid.innerHTML = '';
+  SIZE_PRESETS.forEach((p) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'size-select-btn flex flex-col items-center gap-2 p-2 rounded-xl bg-card border border-main hover-surface transition-colors';
+    btn.setAttribute('data-size-set', p.id);
+    btn.setAttribute('aria-pressed', 'false');
+    btn.innerHTML = `
+      <div class="text-main text-xs font-bold leading-tight">${p.name}</div>
+      <div class="text-soft text-xs font-medium leading-tight text-center">${p.hint}<br>${p.px}px</div>
+    `;
+    grid.appendChild(btn);
+  });
+
+  updateSizeSelection(state.currentSize);
+}
 
 // 対応テーマ一覧（CSS クラスは variables.css の html.theme-* と一致させる）
 // mode   : CSS のコントラスト/視認性調整レイヤー (readability.css) がライト/ダークで分岐するための判定
@@ -141,18 +219,35 @@ function renderThemeOptions() {
 }
 
 /**
- * テーマ切り替えUIモーダルの初期化
+ * テーマ切り替えUIモーダル（テーマ設定＝サイズと配色）の初期化
  */
 export function initThemeManager() {
   // 旧テーマ設定は新体系のテーマIDへ変換してから適用する
   migrateLegacyTheme();
   applyTheme(state.currentTheme);
+  // サイズは読み込み時にも適用する（localStorage の値が次回から効く）
+  applySize(state.currentSize);
 
-  const grid = document.getElementById('theme-modal-grid');
+  const sizeGrid = document.getElementById('size-modal-grid');
+  const themeGrid = document.getElementById('theme-modal-grid');
+
+  // サイズグリッドのクリック（1回だけ登録。配色と同じ自動保存）
+  if (sizeGrid) {
+    sizeGrid.addEventListener('click', (e) => {
+      const btn = e.target.closest('.size-select-btn');
+      if (!btn) return;
+      const sizeId = btn.getAttribute('data-size-set');
+      applySize(sizeId);
+      closeModal('theme-modal');
+
+      const sizeInfo = SIZE_PRESETS.find((p) => p.id === sizeId);
+      showToast(`サイズを「${sizeInfo ? sizeInfo.name : sizeId}」に切り替えました`, 'success');
+    });
+  }
 
   // 共通クリックハンドラ（1回だけ登録）
-  if (grid) {
-    grid.addEventListener('click', (e) => {
+  if (themeGrid) {
+    themeGrid.addEventListener('click', (e) => {
       const btn = e.target.closest('.theme-select-btn');
       if (!btn) return;
       const themeId = btn.getAttribute('data-theme-set');
@@ -170,9 +265,49 @@ export function initThemeManager() {
     themeBtn.addEventListener('click', () => {
       const dropdown = document.getElementById('user-dropdown-menu');
       if (dropdown) dropdown.classList.add('hidden');
+      renderSizeOptions();
       renderThemeOptions();
       openModal('theme-modal');
     });
   }
+
+  /**
+   * 検証スクリプト用のスナップショット（寸法・選択状態・保存値を px と値で実測させる）
+   * window.__themeSizeSnap() → { sizeId, sizeClass, rootFontSize, sizeScale, storedSize,
+   *   sizeButtons, activeSize, sizeRects, sizeLabels, themeButtons, activeTheme,
+   *   menuLabel, modalTitle, modalOpen, sidebarWidth, mainPaddingLeft, headerHeight }
+   */
+  window.__themeSizeSnap = () => {
+    const htmlEl = document.documentElement;
+    const sizeBtns = [...document.querySelectorAll('#size-modal-grid .size-select-btn')];
+    const themeBtns = [...document.querySelectorAll('#theme-modal-grid .theme-select-btn')];
+    const rectOf = (el) => {
+      const r = el.getBoundingClientRect();
+      return { x: Math.round(r.x * 100) / 100, y: Math.round(r.y * 100) / 100, w: Math.round(r.width * 100) / 100, h: Math.round(r.height * 100) / 100 };
+    };
+    const sidebar = document.querySelector('.app-sidebar');
+    const mainEl = document.querySelector('#app-body main');
+    const headerEl = document.querySelector('#app-header');
+    const modal = document.getElementById('theme-modal');
+    return {
+      sizeId: htmlEl.dataset.uiSize || null,
+      sizeClass: ALL_SIZE_CLASSES.filter((c) => htmlEl.classList.contains(c))[0] || null,
+      rootFontSize: Math.round(parseFloat(getComputedStyle(htmlEl).fontSize) * 100) / 100,
+      sizeScale: getComputedStyle(htmlEl).getPropertyValue('--size-scale').trim(),
+      storedSize: localStorage.getItem(APP_CONFIG.STORAGE_KEYS.SIZE_PREF),
+      sizeButtons: sizeBtns.length,
+      activeSize: sizeBtns.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.getAttribute('data-size-set')),
+      sizeLabels: sizeBtns.map((b) => b.textContent.replace(/\s+/g, ' ').trim()),
+      sizeRects: sizeBtns.map(rectOf),
+      themeButtons: themeBtns.length,
+      activeTheme: themeBtns.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.getAttribute('data-theme-set')),
+      menuLabel: (document.getElementById('menu-theme-btn') || {}).textContent?.replace(/\s+/g, ' ').trim() || null,
+      modalTitle: (document.querySelector('#theme-modal .modal-title') || {}).textContent?.replace(/\s+/g, ' ').trim() || null,
+      modalOpen: modal ? !modal.classList.contains('hidden') : false,
+      sidebarWidth: sidebar ? Math.round(sidebar.getBoundingClientRect().width * 100) / 100 : null,
+      mainPaddingLeft: mainEl ? Math.round(parseFloat(getComputedStyle(mainEl).paddingLeft) * 100) / 100 : null,
+      headerHeight: headerEl ? Math.round(headerEl.getBoundingClientRect().height * 100) / 100 : null
+    };
+  };
 }
 

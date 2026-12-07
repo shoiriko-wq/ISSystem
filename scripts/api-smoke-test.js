@@ -110,6 +110,22 @@ console.log(
     ? `OK (2026-10-15=${mcCounts['2026-10-15']}, 2026-10-16=${mcCounts['2026-10-16']})`
     : `NG (${JSON.stringify(mcCounts)})`
 );
+// 施設カテゴリマスタ（既定10）とカテゴリ別月件数（ミニカレンダーの ● の絞り込み）
+const catsRes = await getJson('/facilities/categories');
+const cats = catsRes.categories || catsRes.data || [];
+const catCodes = cats.map((c) => String(c.code).toUpperCase());
+console.log('CATEGORY_MASTER_CHECK',
+  cats.length >= 10 && catCodes.includes('ROOM') && catCodes.includes('GYM') && catCodes.includes('EQUIPMENT')
+    ? `OK (count=${cats.length}, codes=${catCodes.slice(0, 10).join(',')})`
+    : `NG (${JSON.stringify(catCodes)})`);
+const roomCounts = await getJson('/facilities/month-counts?date=2026-10-15&category=room');
+const rc = roomCounts.counts || {};
+const roomTotal = Object.values(rc).reduce((a, b) => a + b, 0);
+const allTotal = Object.values(mcCounts).reduce((a, b) => a + b, 0);
+console.log('CATEGORY_MONTH_COUNTS_CHECK',
+  roomCounts.month === '2026-10' && roomTotal > 0 && roomTotal <= allTotal
+    ? `OK (ROOM=${roomTotal} <= ALL=${allTotal})`
+    : `NG (${JSON.stringify(rc)}, all=${allTotal})`);
 await get('/bulletins');
 await get('/chat/channels');
 await get('/approvals/cards');

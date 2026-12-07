@@ -9,6 +9,14 @@
   padding: 0;
 }
 
+/* `.hidden` は Tailwind CDN の JIT スキャン（実行時にクラスを走査して生成）に頼らない。
+   CDN の読み込みタイミングが遅れると `class="hidden"` が display:none にならず、
+   普段隠れの file input・件数バッヂ・モーダルが見えて実測が落ちる（UI 実測で確認）。
+   自前 CSS で常時 display:none にする（UI十条2「普段隠れ」）。 */
+.hidden {
+  display: none !important;
+}
+
 html {
   scroll-behavior: smooth;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans JP", sans-serif;

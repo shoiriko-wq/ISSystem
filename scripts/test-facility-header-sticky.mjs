@@ -1,4 +1,7 @@
 // 施設ヘッダーの統一サイズ＋タイムライン時間ヘッダー行の sticky（縦スクロールで固定）＋コントラスト検証
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
 
 const BASE = process.env.UI_BASE || 'https://127.0.0.1:3443';
@@ -14,6 +17,11 @@ const check = (name, ok, detail = null) => {
   if (!ok) failures.push(name);
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// 局所 anchor（Tailwind CDN の JIT 読み込み順に依存しない）: 名称列の固定幅 10rem と内側 min-width 880px
+const cssSrc = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'css', 'components.css'), 'utf8');
+check('局所 anchor（`components.css` L1637/L1642）が CSS に存在（`min-width: 880px` と名称セル `width: min(10rem, 100%) !important`）',
+  cssSrc.includes('min-width: 880px') && /#view-facility \.facility-name-cell \{[\s\S]*?width: min\(10rem, 100%\) !important;/.test(cssSrc));
 
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, ignoreHTTPSErrors: true, args: ['--no-sandbox', '--disable-setuid-sandbox', '--ignore-certificate-errors'] });
 const page = await browser.newPage();

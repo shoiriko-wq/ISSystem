@@ -186,6 +186,11 @@ router.post('/facilities', authenticateToken, requireKyomuRole, safe(facilityCon
 router.put('/facilities/:facilityId', authenticateToken, requireKyomuRole, safe(facilityController?.updateFacility));
 router.delete('/facilities/:facilityId', authenticateToken, requireKyomuRole, safe(facilityController?.deleteFacility));
 
+// 施設カテゴリマスタ（タブは全ユーザーが見る。追加・削除はシステム管理者 ADMIN のみ。施設が残る削除は 409）
+router.get('/facilities/categories', authenticateToken, safe(facilityController?.getFacilityCategories));
+router.post('/facilities/categories', authenticateToken, requireAdminRole, safe(facilityController?.createFacilityCategory));
+router.delete('/facilities/categories/:code', authenticateToken, requireAdminRole, safe(facilityController?.deleteFacilityCategory));
+
 // メール接続設定 API (/api/mail)
 // 自分の設定のみ閲覧・変更・削除可 (初回は未設定 → UI でメールアドレスとパスワードを入力)
 // ※ GET /mail/accounts は複数アカウントの一覧（アカウントタブ描画用。/mail/account は1件目の設定）
@@ -208,6 +213,8 @@ router.post('/mail/inbox/refresh', authenticateToken, safe(mailController?.refre
 router.post('/mail/inbox/older', authenticateToken, safe(mailController?.loadOlderInbox));
 // 下書き・ごみ箱・送信済みフォルダの IMAP 同期 (UID 集合と DB を突き合わせ、未保存のヘッダだけ取り込む)
 router.post('/mail/folder/sync', authenticateToken, safe(mailController?.syncFolder));
+// IMAP フォルダ一覧と下書き・ごみ箱・送信済みの実名解決 (設定フォームの「フォルダ一覧を取得」。フォーム値 password があればその値で接続)
+router.post('/mail/folders', authenticateToken, safe(mailController?.listFolders));
 // 4フォルダの件数 (受信箱の未読件数も含める。フォルダタブのバッヂ用)
 router.get('/mail/counts', authenticateToken, safe(mailController?.mailboxCounts));
 // 下書きの保存 (id 指定はその下書きを更新) と下書きの送信 (SMTP + 送信ボックス記録)

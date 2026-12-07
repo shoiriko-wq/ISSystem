@@ -132,18 +132,24 @@ describe('タイトル取得の通信環境（学校プロキシ＋OSの証明�
     expect(withExecArgv(['--use-system-ca'], titleFetchEnvStatus).ready).toBe(true);
   });
 
-  test('学校の環境設定は .env と起動コマンドに揃っている（プロキシ＋--use-system-ca）', () => {
+  test('学校の環境設定は .env と起動コマンドに揃っている（プロキシ＋--use-system-ca）。開発機は学校プロキシへ到達できないため .env の3行はコメント化してよい（README §10 の人間の環境設定＝コメント化は FAIL にしない。テンプレの .invalid プレースホルダーは FAIL）', () => {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
     const envText = fs.readFileSync(path.join(root, '.env'), 'utf8');
-    expect(envText).toMatch(/^NODE_USE_ENV_PROXY=1$/m);
-    expect(envText).toMatch(/^HTTPS_PROXY=http:\/\/[^\s]+:\d+$/m);
-    // 人間が運用環境で書く実プロキシのホスト（テンプレのプレースホルダー .invalid は不可）
-    const httpsProxy = envText.match(/^HTTPS_PROXY=(.+)$/m)[1].trim();
-    const httpProxy = (envText.match(/^HTTP_PROXY=(.+)$/m) || [])[1]?.trim() ?? '';
+    // NODE_USE_ENV_PROXY / HTTPS_PROXY / HTTP_PROXY の3行が有効行かコメント行として存在する
+    const proxyLines = envText.match(/^#?\s*(NODE_USE_ENV_PROXY|HTTPS_PROXY|HTTP_PROXY)=(.+)$/gm) || [];
+    expect(proxyLines.length).toBe(3);
+    const valueOf = (name) => (envText.match(new RegExp(`^#?\\s*${name}=(.+)$`, 'm')) || [])[1]?.trim() ?? '';
+    expect(valueOf('NODE_USE_ENV_PROXY')).toBe('1');
+    const httpsProxy = valueOf('HTTPS_PROXY');
+    const httpProxy = valueOf('HTTP_PROXY');
     expect(new URL(httpsProxy).hostname.endsWith('.invalid')).toBe(false);
     expect(httpProxy).not.toBe('');
     // HTTP_PROXY はホスト名のみでよい（CHANGELOG 1.9.14）。プレースホルダーでない実ホストであることを見る
     expect(new URL(`http://${httpProxy.replace(/^[a-zA-Z]+:\/\//, '')}`).hostname.endsWith('.invalid')).toBe(false);
+    // コメント化している場合は運用手順（NO_PROXY=localhost,127.0.0.1 を併記）が .env のコメントに出る
+    if (envText.includes('# NODE_USE_ENV_PROXY=1')) {
+      expect(envText).toMatch(/NO_PROXY=localhost,127\.0\.0\.1/);
+    }
     const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
     expect(pkg.scripts.start).toContain('--use-system-ca');
     expect(pkg.scripts.start).toContain('--env-file=.env');
