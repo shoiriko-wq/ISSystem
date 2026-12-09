@@ -248,12 +248,16 @@
               background-color var(--duration-fast) var(--ease-spring);
 }
 
-.card:hover,
-.card-static:hover,
-.glass-card:hover {
-  transform: translateY(var(--hover-lift));
-}
-
+/* Surfaces (bare .card / .card-static / .glass-card) do NOT lift on hover.
+   readability.css §10 documents this ("面として扱うセクションカード (.card) はホバーで
+   浮き上がり・リングを描かない") and test-frame-rules R4 asserts transform stays none on
+   section cards, but this rule lifted every .card by --hover-lift (-3px): the dashboard
+   section cards hopped while the top face cards (card--framed card--static, reset in
+   readability.css) stayed still — the inconsistent hop reported 2026-12-07.
+   Interactive elements keep their own lift: .card--framed / article rows / seat / theme
+   buttons in readability.css §10, .hover-lift utility above, .dash-jump-btn in
+   components.css. The transition below still serves .card--framed hover (border-color,
+   background-color, box-shadow), so it stays. */
 .seat-card:hover,
 .theme-select-btn:hover {
   transform: translateY(-3px) scale(1.03);

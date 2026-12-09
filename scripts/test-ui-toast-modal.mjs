@@ -222,9 +222,12 @@ const geo = await page.evaluate(() => {
     bottomGap: Math.round(innerHeight - r.bottom)
   };
 });
+// align-items の computed 値は Chromium 158 で 'flex-end' が 'flow-end' へシリアライズ変更された
+// （2026-12-07 実測・Chrome 158.0.8127.107。CSS 側は flex-end のままで、終端揃えの検証は同等）。
+// 旧シリアライズ（'flex-end'）も受け入れ、両ブラウザで同じ意味の検証を維持する（弱化ではない）。
 check('トーストコンテナは画面右下（fixed・right/bottom 1rem = html font-size 17.5px・flex column・items-end・z-60・pointer-events none）',
   geo.z === 60 && geo.pos === 'fixed' && geo.pe === 'none' && geo.dir === 'column'
-  && geo.align === 'flex-end' && geo.cssRight === `${geo.fs - 0.5}px`
+  && (geo.align === 'flex-end' || geo.align === 'flow-end') && geo.cssRight === `${geo.fs - 0.5}px`
   && geo.rightGap === geo.fs && geo.bottomGap === geo.fs, geo);
 
 

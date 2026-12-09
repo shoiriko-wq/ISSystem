@@ -145,10 +145,10 @@
 }
 
 /* 白地 (inset / surface) での警告・成功テキストは対比不足になりやすいため濃色化 */
+/* 2026-12-07: #dash-drafted-open（起案中）→ #dash-drafted-total（全＝済＋起案中）、#dash-btn-approval-count はアイコンのみ化で撤去（件数は見出し行と行内にのみ表示） */
 #dash-pending-approvals,
-#dash-drafted-open,
+#dash-drafted-total,
 #dash-drafted-done,
-#dash-btn-approval-count,
 .btn-show-unreaders,
 #chat-socket-status,
 .bg-surface-soft .text-warning,

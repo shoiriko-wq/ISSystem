@@ -11,7 +11,7 @@
  *  4. 静的スウォッチ #fxp-swatches は全 13 テーマ分（prefers-reduced-motion でもテーマを確認できる）
  *  5. 疑似日付・疑似時刻・時刻帯・曜日・季節・特別な日・全メッセージの選択で労いメッセージとテーマが変わる
  *     (疑似日付 2026-12-24 → サンタテーマ + クリスマスイブ文、季節=夏 → 夏文、
- *      特別な日は期間ウィンドウ 13 件がすべて出る。始業式・終業式・年末・年始・仕事始め・新年度は
+ *      特別な日は期間ウィンドウ 19 件がすべて出る。始業式・終業式・年末・年始・仕事始め・新年度は
  *      年度で ± 日がずれるため 3 日前後の期間ウィンドウで同じ文を表示する)
  *  6. 復帰で疑似設定がクリアされ実日時に戻る
  *  7. --fx-drop は労いカードの高さ以上（粒子はカード底・上端まで届く）
@@ -320,13 +320,13 @@ await setField('fxp-season', 'WINTER');
 await sleep(250);
 const winterMsg = await msgOf();
 check('季節セレクト（冬）で労いメッセージの季節文が冬の文に変わる',
-  winterMsg.includes('冬越えの体調管理'), winterMsg);
+  winterMsg.includes('冷え込み'), winterMsg);
 
 await setField('fxp-season', 'SUMMER');
 await sleep(250);
 const summerMsg = await msgOf();
 check('季節セレクト（夏）へ即時切替（文もテーマも季節連動。7 月以外では夏テーマは出ない）',
-  summerMsg.includes('まぶしい夏') && summerMsg !== winterMsg && xmasState.theme === 'santa', summerMsg);
+  summerMsg.includes('日差しが強まる夏') && summerMsg !== winterMsg && xmasState.theme === 'santa', summerMsg);
 
 const slotMsgs = [];
 for (const v of ['MORNING', 'NOON', 'AFTERNOON', 'EVENING', 'NIGHT']) {
@@ -343,33 +343,35 @@ for (const v of ['0', '1', '2', '3', '4', '5', '6']) {
   await sleep(150);
   weekMsgs.push(await msgOf());
 }
-check('曜日セレクトで 7 つの労い文がすべて出る',
-  new Set(weekMsgs).size === 7 && weekMsgs[3].includes('折り返し'), weekMsgs);
+check('曜日セレクトで 7 つの労い文がすべて出る（曜日文は副文へ回り時刻帯文と並ぶ）',
+  new Set(weekMsgs).size === 7 && weekMsgs[3].includes('折り返し') && weekMsgs[4].includes('木曜'), weekMsgs);
 
-const eventKeys = ['01-01..01-03', '01-05..01-06', '01-07..01-09', '03-23..03-24', '04-01..04-03',
-  '04-08..04-10', '07-17..07-20', '09-01..09-03', '12-23', '12-24', '12-25', '12-26..12-28', '12-29..12-31'];
+const eventKeys = ['01-01..01-03', '01-05..01-06', '01-07..01-09', '01-16..01-20', '02-01..02-15',
+  '02-27..03-02', '03-23..03-24', '04-01..04-03', '04-08..04-10', '04-29..05-05',
+  '05-06..05-08', '07-17..07-20', '08-13..08-16', '09-01..09-03', '12-23', '12-24',
+  '12-25', '12-26..12-28', '12-29..12-31'];
 const eventMsgs = [];
 for (const k of eventKeys) {
   await setField('fxp-event', k);
   await sleep(150);
   eventMsgs.push(await msgOf());
 }
-check('特別な日セレクトで 13 の期間ウィンドウ文がすべて出る',
-  new Set(eventMsgs).size === 13 && eventMsgs[8].includes('クリスマスイブ')
-  && eventMsgs[5].includes('第1学期始業式') && eventMsgs[6].includes('終業式')
-  && eventMsgs[11].includes('第2学期修了') && eventMsgs[12].includes('大掃除'),
+check('特別な日セレクトで 19 の期間ウィンドウ文がすべて出る',
+  new Set(eventMsgs).size === 19 && eventMsgs[6].includes('修了')
+  && eventMsgs[8].includes('新入生') && eventMsgs[11].includes('夏休み')
+  && eventMsgs[17].includes('2学期') && eventMsgs[18].includes('大掃除'),
   { keys: eventKeys.length, msgs: eventMsgs.length });
 
 const evtSelKeys = await page.evaluate(() => [...document.querySelectorAll('#fxp-event option')].map((o) => o.value));
-check('特別な日セレクトは 自動 + なし + 全 13 期間ウィンドウを期間表から生成する',
-  evtSelKeys.length === 15 && evtSelKeys[0] === '' && evtSelKeys[1] === 'none'
+check('特別な日セレクトは 自動 + なし + 全 19 期間ウィンドウを期間表から生成する',
+  evtSelKeys.length === 21 && evtSelKeys[0] === '' && evtSelKeys[1] === 'none'
   && eventKeys.every((k) => evtSelKeys.includes(k)), evtSelKeys.length);
 
 // 期間ウィンドウ算法: 年度で ± 日がずれる学校の節目も、同じ労い文とテーマを 3 日前後表示する
 const windowChecks = [
-  ['2026-04-08', '第1学期始業式', 'sakura'], ['2026-04-10', '第1学期始業式', 'sakura'],
-  ['2026-01-08', '３学期始業式', 'confetti'], ['2026-03-24', '終業式', 'confetti'],
-  ['2026-07-17', '第1学期修了', 'confetti'], ['2026-12-27', '第2学期修了', 'santa'],
+  ['2026-04-08', '新入生', 'sakura'], ['2026-04-10', '新入生', 'sakura'],
+  ['2026-01-08', '3学期', 'confetti'], ['2026-03-24', '修了', 'confetti'],
+  ['2026-07-17', '夏休み', 'confetti'], ['2026-12-27', '2学期', 'santa'],
   ['2026-12-29', '大掃除', 'snow'],
 ];
 for (const [d, kw, theme] of windowChecks) {
@@ -381,29 +383,31 @@ for (const [d, kw, theme] of windowChecks) {
     wMsg.includes(kw) && wState.theme === theme, { theme: wState.theme, msg: wMsg });
 }
 
-// 特別な日を「なし (季節文)」にすると季節文へ戻る
+// 特別な日を「なし (季節文)」にすると時刻帯文＋季節文へ戻る
 await setField('fxp-date', '2026-07-20');
 await sleep(250);
 const confettiMsg = await msgOf();
 const confettiState = await fxState();
-check('疑似日付 2026-07-20 は紙吹雪テーマと終業式文',
-  confettiState.theme === 'confetti' && confettiMsg.includes('終業式'), { theme: confettiState.theme, msg: confettiMsg });
+check('疑似日付 2026-07-20 は紙吹雪テーマと1学期終業式文',
+  confettiState.theme === 'confetti' && confettiMsg.includes('夏休み'), { theme: confettiState.theme, msg: confettiMsg });
+// 曜日セレクトの残存 override（土曜）を解除してから「なし」を選ぶ（曜日未指定なら平日=季節文が出る）
+await setField('fxp-week', '');
 await setField('fxp-event', 'none');
 await sleep(250);
 const noEventMsg = await msgOf();
-check('特別な日を「なし」にすると季節文だけになる（季節は 7 月=初夏）',
-  !noEventMsg.includes('終業式') && noEventMsg.includes('考査前の集中期'), noEventMsg);
+check('特別な日を「なし」にすると時刻帯文＋季節文になる（季節は 7 月=初夏）',
+  !noEventMsg.includes('夏休み') && noEventMsg.includes('定期考査'), noEventMsg);
 
-// 全メッセージセレクト（時刻帯・曜日・季節・特別な日の全 31 文を選べる）
+// 全メッセージセレクト（時刻帯・曜日・季節・特別な日の全 37 文を選べる）
 const msgSelInfo = await page.evaluate(() => {
   const sel = document.getElementById('fxp-message');
   return { options: sel.querySelectorAll('option').length, groups: sel.querySelectorAll('optgroup').length };
 });
-check('全メッセージセレクトは 4 組 31 文（特別な日は 13 期間ウィンドウ）を並べる',
-  msgSelInfo.groups === 4 && msgSelInfo.options === 32, msgSelInfo);
+check('全メッセージセレクトは 4 組 37 文（特別な日は 19 期間ウィンドウ）を並べる',
+  msgSelInfo.groups === 4 && msgSelInfo.options === 38, msgSelInfo);
 const pickedText = await page.evaluate(() => {
   const sel = document.getElementById('fxp-message');
-  const target = [...sel.querySelectorAll('option')].find((o) => o.value.includes('深夜の校務'));
+  const target = [...sel.querySelectorAll('option')].find((o) => o.value.includes('遅い時間の作業'));
   sel.value = target.value;
   sel.dispatchEvent(new Event('change', { bubbles: true }));
   return target.value;
@@ -432,7 +436,7 @@ check('復帰で全セレクトが自動・疑似日付は空になり実日時�
   resetState.date === '' && resetState.time === '' && resetState.theme === 'auto'
   && resetState.slot === '' && resetState.week === '' && resetState.season === ''
   && resetState.evt === '' && resetState.msg === ''
-  && !resetState.msgText.includes('終業式') && !resetState.msgText.includes('まぶしい夏')
+  && !resetState.msgText.includes('大掃除') && !resetState.msgText.includes('日差しが強まる夏')
   && themeOrder.includes(resetState.fxTheme), resetState);
 check('復帰のトーストが出る', resetState.toasts.some((t) => t.includes('労いプレビュー')), resetState.toasts.slice(-1));
 

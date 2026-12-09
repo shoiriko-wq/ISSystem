@@ -5,7 +5,7 @@
  * ダッシュボード描画・天気情報・統合サマリーコントローラー (本日の施設予約・行事表示完全対応版)
 
  * 上段3カード（労い・年休等・出張・簡易承認）、左カラム＝本日の連絡＋未読メール、右カラム＝施設予約・校内行事・教育ニュース。
- * 簡易承認と未読メールの各カードは見出し行の右端にタブへ飛ぶボタン（件数付き）を持つ。
+ * 簡易承認と未読メールの各カードは見出し行の右端にタブへ飛ぶボタン（アイコンのみ・title/aria-label付き）を持つ。
 
  */
 
@@ -56,34 +56,34 @@ function dashTimeAndSeason(now = new Date()) {
   return { slot, season };
 }
 
-/** 時刻帯別の労いメッセージ（ほっこり・元気が出る声がけ） */
+/** 時刻帯別の労いメッセージ */
 const DASH_TIME_MESSAGES = {
-  MORNING:   '朝の光が職員室を明るく照らしています。今日の一日が笑顔で始まりますように。',
-  NOON:      '昼の時間帯、温かい食事とひと息の休憩で心もほぐれますように。',
-  AFTERNOON: '午後の時間、子どもたちの声に元気をもらいながら進んでいきましょう。',
-  EVENING:   '今日一日、ありがとうございました。帰路はゆっくり歩いてリセットしましょう。',
-  NIGHT:     '深夜の校務、温かい飲み物を置いて、体の休憩を最優先にしてください。',
+  MORNING:   '朝の光が差し込む時間帯、穏やかに一日を始められますように。',
+  NOON:      'お昼どき、温かい食事と短い休憩でほっと一息つけますように。',
+  AFTERNOON: '午後のひととき、無理のないペースで進めていきましょう。',
+  EVENING:   '本日の業務お疲れさまです。帰路はゆっくり体を休めてください。',
+  NIGHT:     '遅い時間の作業ですね。温かい飲み物で一息つき、休息を優先してください。',
 };
 
 /** 季節別の労いメッセージ */
 const DASH_SEASON_MESSAGES = {
-  SPRING:         '桜が舞う新年度、新しい出合いが花開く季節です。',
-  RAIN:           '梅雨の合間に窓辺の緑を眺めて、一息のひとときをどうぞ。',
-  EARLY_SUMMER:   '考査前の集中期、こまめな水分と深呼吸で乗り切りましょう。',
-  SUMMER:         '吹き抜けの風と子どもたちの笑顔がまぶしい夏、涼しい教室で無理なく。',
-  AUTUMN:         '実りの秋、行事で見せる子どもたちの成長に心があたたかくなります。',
-  WINTER:         '冷えた指先、温かい飲み物で一息のひとときを。冬越えの体調管理を大切に。',
+  SPRING:       '桜がほころぶ新年度、新しい出会いに彩られる季節です。',
+  RAIN:         '雨上がりの窓辺や緑に目を向けて、気分転換も大切に。',
+  EARLY_SUMMER: '定期考査や行事が重なる時期、こまめな水分補給と深呼吸を忘れずに。',
+  SUMMER:       '日差しが強まる夏、涼しい環境を整えながら体調に気をつけて。',
+  AUTUMN:       '空気が澄み渡る秋、行事や日々の歩みに成長が感じられる頃です。',
+  WINTER:       '冷え込みが強まる冬、温かい飲み物と防寒で体調を整えていきましょう。',
 };
 
 /** 曜日別の労いメッセージ（getDay() の 0=日曜〜6=土曜） */
 const DASH_WEEK_MESSAGES = {
-  0: '日曜は家族とゆっくり過ごし、校務は月曜で間に合います。',
-  1: '月曜、今週の歩幅をゆっくり合わせてスタートしましょう。',
-  2: '火曜、調子の整わない日もあります。今日着実に進みましょう。',
-  3: '水曜、折り返し地点、給食後の一息がおすすめです。',
-  4: '木曜、明日の準備を少し早めに、今日を大切に過ごしましょう。',
-  5: '金曜、今週の一週間ありがとう。放課後は早めに切り上げましょう。',
-  6: '土曜、部活動の笑顔に感謝する一日、無理のない範囲で。',
+  0: '日曜はしっかり心身を休め、校務は週明けに回しましょう。',
+  1: '週の始まりは自分のペースをつかむところから。',
+  2: '火曜も地道に一歩ずつ、着実に進めていきましょう。',
+  3: 'ちょうど週の折り返し、午後のリズムを整えていきましょう。',
+  4: '木曜は明日の段取りを少しだけ整えておくと安心です。',
+  5: '今週もお疲れさまでした。夜はゆっくりくつろげますように。',
+  6: '土曜の活動も無理のない範囲で、休憩をはさみながら進みましょう。',
 };
 
 /** JST の曜日 (0=日曜〜6=土曜) を返す */
@@ -109,19 +109,25 @@ function dashJstKey(now = new Date()) {
  * 日付は概算（年により ± 日）。学校で運用時は .env ではなくこの表で調整する。
  */
 const DASH_EVENT_PERIODS = [
-  { key: '01-01..01-03', label: '年始 (1/1–1/3)', from: '01-01', to: '01-03', fx: 'newyear', msg: 'あけましておめでとうございます。新年のスタートは心軽く。' },
-  { key: '01-05..01-06', label: '仕事始め (1/5–1/6)', from: '01-05', to: '01-06', fx: 'newyear', msg: '仕事始め、新年の挨拶から軽やかに一日を始めてください。' },
-  { key: '01-07..01-09', label: '3学期始業式 (1/7–1/9)', from: '01-07', to: '01-09', fx: 'confetti', msg: '３学期始業式、学年の締めくくりが始まります。軽い歩幅で一日を過ごしましょう。' },
-  { key: '03-23..03-24', label: '3学期終業式 (3/23–3/24)', from: '03-23', to: '03-24', fx: 'confetti', msg: '終業式、修了おめでとう。次の年度への準備の季節です。' },
-  { key: '04-01..04-03', label: '新年度 (4/1–4/3)', from: '04-01', to: '04-03', fx: 'sakura', msg: '新年度スタート、新しい出合いが始まる日です。' },
-  { key: '04-08..04-10', label: '1学期始業式 (4/8–4/10)', from: '04-08', to: '04-10', fx: 'sakura', msg: '第1学期始業式、新しい学期のスタートです。新しい声と新しい名簿に慣れる三日間です。' },
-  { key: '07-17..07-20', label: '1学期終業式 (7/17–7/20)', from: '07-17', to: '07-20', fx: 'confetti', msg: '終業式、第1学期修了おめでとう。夏休みはチャージの時間です。' },
-  { key: '09-01..09-03', label: '2学期始業式 (9/1–9/3)', from: '09-01', to: '09-03', fx: 'confetti', msg: '２学期始業式、子どもたちの声が学校に戻ってきます。' },
-  { key: '12-23', label: 'クリスマスイブ前夜 (12/23)', from: '12-23', to: '12-23', fx: 'santa', msg: '明日はクリスマスイブ、校内の灯りがきらめく季節です。' },
-  { key: '12-24', label: 'クリスマスイブ (12/24)', from: '12-24', to: '12-24', fx: 'santa', msg: 'ほら、クリスマスイブ。校内の灯りがきらめく季節です。' },
-  { key: '12-25', label: 'クリスマス (12/25)', from: '12-25', to: '12-25', fx: 'santa', msg: 'クリスマス、子どもたちの笑顔が最高の贈り物です。' },
-  { key: '12-26..12-28', label: '2学期終業式 (12/26–12/28)', from: '12-26', to: '12-28', fx: 'santa', msg: '終業式、第2学期修了おめでとう。冬休みはチャージの時間です。' },
-  { key: '12-29..12-31', label: '年末・大掃除 (12/29–12/31)', from: '12-29', to: '12-31', fx: 'snow', msg: '一年の終わり、大掃除は全員協力のリズムで軽やかに。' },
+  { key: '01-01..01-03', label: '年始 (1/1–1/3)', from: '01-01', to: '01-03', fx: 'newyear', msg: 'あけましておめでとうございます。穏やかな気持ちで新年をお迎えください。' },
+  { key: '01-05..01-06', label: '仕事始め (1/5–1/6)', from: '01-05', to: '01-06', fx: 'newyear', msg: '仕事始めですね。まずは挨拶と身辺整理から軽やかに。' },
+  { key: '01-07..01-09', label: '3学期始業式 (1/7–1/9)', from: '01-07', to: '01-09', fx: 'confetti', msg: '3学期のスタートです。学年のまとめに向けて無理なく歩みを進めましょう。' },
+  { key: '01-16..01-20', label: '大学入学共通テスト・入試期 (1/16–1/20)', from: '01-16', to: '01-20', fx: 'none', msg: '入試シーズンが本格化しますね。緊張が続く時期ですので、一息つく時間も大切に。' },
+  { key: '02-01..02-15', label: '一般入試・出願対応期 (2/1–2/15)', from: '02-01', to: '02-15', fx: 'none', msg: '入試関連の業務が重なる頃ですね。体調を崩さぬよう無理のないペースで。' },
+  { key: '02-27..03-02', label: '卒業式シーズン (2/27–3/2)', from: '02-27', to: '03-02', fx: 'sakura', msg: '旅立ちの季節ですね。生徒たちの門出を支える日々の準備、お疲れさまです。' },
+  { key: '03-23..03-24', label: '3学期終業式 (3/23–3/24)', from: '03-23', to: '03-24', fx: 'confetti', msg: '修了おめでとうございます。次年度に向けた準備も少しずつ整えていきましょう。' },
+  { key: '04-01..04-03', label: '新年度 (4/1–4/3)', from: '04-01', to: '04-03', fx: 'sakura', msg: '新年度が始まりました。慌ただしい時期ですので体調管理も大切に。' },
+  { key: '04-08..04-10', label: '1学期始業式・入学式 (4/8–4/10)', from: '04-08', to: '04-10', fx: 'sakura', msg: '1学期の始まりと新入生を迎える時期ですね。新しい出会いを大切にしながら進めましょう。' },
+  { key: '04-29..05-05', label: 'ゴールデンウィーク (4/29–5/5)', from: '04-29', to: '05-05', fx: 'none', msg: 'ゴールデンウィーク期間ですね。少しでも心と体を休める時間が取れますように。' },
+  { key: '05-06..05-08', label: 'GW明けリズム回復期 (5/6–5/8)', from: '05-06', to: '05-08', fx: 'none', msg: '連休明けは無理をせず、少しずつ日常のペースを取り戻していきましょう。' },
+  { key: '07-17..07-20', label: '1学期終業式 (7/17–7/20)', from: '07-17', to: '07-20', fx: 'confetti', msg: '1学期お疲れさまでした。夏休みは心身をリフレッシュする時間にしてください。' },
+  { key: '08-13..08-16', label: 'お盆期間 (8/13–8/16)', from: '08-13', to: '08-16', fx: 'none', msg: 'お盆の時期ですね。夏季休業中はしっかり英気を養う時間も確保してください。' },
+  { key: '09-01..09-03', label: '2学期始業式 (9/1–9/3)', from: '09-01', to: '09-03', fx: 'confetti', msg: '2学期が始まりました。日常のリズムを取り戻しながら進めましょう。' },
+  { key: '12-23', label: 'クリスマスイブ前夜 (12/23)', from: '12-23', to: '12-23', fx: 'santa', msg: 'もうすぐクリスマスですね。年末に向けて気ぜわしくなる頃です。' },
+  { key: '12-24', label: 'クリスマスイブ (12/24)', from: '12-24', to: '12-24', fx: 'santa', msg: 'クリスマスイブですね。ほっとできるひとときがありますように。' },
+  { key: '12-25', label: 'クリスマス (12/25)', from: '12-25', to: '12-25', fx: 'santa', msg: 'クリスマスですね。年内残りの日々も穏やかに過ごせますように。' },
+  { key: '12-26..12-28', label: '2学期終業式 (12/26–12/28)', from: '12-26', to: '12-28', fx: 'santa', msg: '2学期お疲れさまでした。冬休みはゆっくり体を休めてください。' },
+  { key: '12-29..12-31', label: '年末・大掃除 (12/29–12/31)', from: '12-29', to: '12-31', fx: 'snow', msg: '年の瀬ですね。大掃除や片づけも無理のないペースで進めましょう。' },
 ];
 
 /** 当日が属する特別な日期間を返す（該当なしは null）。単日項目は期間より先に評価する */
@@ -242,6 +248,39 @@ function renderDashFx(now = new Date(), fxOverride = null) {
 }
 
 /**
+ * 労いの言葉組み立て（純関数。DOM に触れない）
+ * - イベント期間中は「イベント文＋副文」の2文構成にして冗長さを防ぐ
+ *   （朝・夕・夜は時刻帯の労いを、それ以外は曜日（または季節）の労いを添える）
+ * - 通常日は「時刻帯文＋副文」の2文構成（週末・休日は曜日文、平日は季節文）
+ * - プレビュー面板で曜日を明示した時は曜日文を優先する（QA で曜日7文を個別確認するため）
+ * @param {object} p
+ * @param {'MORNING'|'NOON'|'AFTERNOON'|'EVENING'|'NIGHT'} p.slot
+ * @param {'SPRING'|'RAIN'|'EARLY_SUMMER'|'SUMMER'|'AUTUMN'|'WINTER'} p.season
+ * @param {number} p.wd 曜日 (0=日曜〜6=土曜)
+ * @param {string|null} p.eventMsg 特別な日の労い文（該当なしは null）
+ * @param {number|null} [p.weekOverride] 面板で明示された曜日（自動は null）
+ * @returns {string}
+ */
+function buildDashEncouragementMessage({ slot, season, wd, eventMsg, weekOverride = null }) {
+  const timeMsg = DASH_TIME_MESSAGES[slot] ?? '';
+  const seasonMsg = DASH_SEASON_MESSAGES[season] ?? '';
+  const weekMsg = DASH_WEEK_MESSAGES[wd] ?? '';
+  const hasWeekOverride = weekOverride !== null && weekOverride !== undefined;
+
+  if (eventMsg) {
+    // 朝・夕・夜は時間帯の労いを添え、それ以外は曜日（または季節）の労いを添える
+    const useTimeMsg = !hasWeekOverride && (slot === 'MORNING' || slot === 'EVENING' || slot === 'NIGHT');
+    const secondaryMsg = useTimeMsg ? timeMsg : (weekMsg || seasonMsg);
+    return [eventMsg, secondaryMsg].filter(Boolean).join(' ');
+  }
+
+  // 通常日は時刻帯文を軸に、週末・休日は曜日文、平日は季節文を副える
+  const isWeekend = wd === 0 || wd === 6;
+  const secondaryMsg = (hasWeekOverride || isWeekend) ? (weekMsg || seasonMsg) : (seasonMsg || weekMsg);
+  return [timeMsg, secondaryMsg].filter(Boolean).join(' ');
+}
+
+/**
  * 挨拶文と労いのメッセージを時刻・曜日・季節に応じて描画する (#dash-greeting / #dash-warm-message)
  * @param {Date} now
  */
@@ -269,7 +308,8 @@ function renderDashGreeting(now = new Date()) {
     : (fxDevPreview.evt ? dashEventMessageByKey(fxDevPreview.evt) : dashEventMessage(sim));
   const msgEl = document.getElementById('dash-warm-message');
   if (msgEl) {
-    msgEl.textContent = fxDevPreview.message || `${DASH_TIME_MESSAGES[slot]} ${DASH_WEEK_MESSAGES[wd]} ${evt ?? DASH_SEASON_MESSAGES[season]}`;
+    msgEl.textContent = fxDevPreview.message
+      || buildDashEncouragementMessage({ slot, season, wd, eventMsg: evt, weekOverride: fxDevPreview.week });
   }
 
   // 労いメッセージ枠の軽量粒子アニメーション (時刻・季節・特別な日でテーマ切替)
@@ -296,7 +336,12 @@ export function initDashboardModule() {
 
     <!-- 1. ウェルカムバナー & サマリーカード群 -->
 
-    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+    <!-- 上段グリッドは md（768px）〜lg（1279px）で2列、xl（1280px）以上で4列にする。
+         4列のまま狭幅にすると年休等・出張の人数タイル（role="button"）の内幅が
+         768px で 49.1px まで潰れ、ラベル「年休等」（81.7px）が最大 32.6px・件数「100名」
+         （58.2px）が 9.1px はみ出していた（2026-12-07 実測 tmp-probe-tile）。
+         2列ではタイル内幅が 134px 以上へ widened し、はみ出し 0 になる。xl 以上は従来どおり4列。 -->
+    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
 
       <!-- 上段3カード（労い・年休等・出張・簡易承認）は「面」＝カード自体はクリックできない。
            card--static で指カーソル・ホバーリング・浮き上がり等のクリック誘導効果を付けない
@@ -377,10 +422,12 @@ export function initDashboardModule() {
             <i data-lucide="check-square" class="w-4 h-4 text-warning shrink-0"></i> 簡易承認
           </h3>
 
-          <button type="button" id="dash-btn-approval" class="btn-secondary dash-jump-btn" title="簡易承認カードの一覧を開く">
+          <!-- ジャンプボタンは4種（簡易承認・未読メール・施設予約・校内行事）ともアイコンのみの
+               同一形に統一した（2026-12-07）。件数は見出し行（#dash-mail-count 等）と本文行
+               （#dash-pending-approvals 等）がすでに出すためボタン内の件数は冗長だった。
+               アイコンのみのボタンは title（ツールチップ）と aria-label（読み上げ）で目的を示す。 -->
+          <button type="button" id="dash-btn-approval" class="btn-secondary dash-jump-btn" title="簡易承認カードの一覧を開く" aria-label="簡易承認タブを開く">
             <i data-lucide="check-square" class="w-3.5 h-3.5 shrink-0"></i>
-            <span class="whitespace-nowrap">簡易承認</span>
-            <span id="dash-btn-approval-count" class="font-bold text-warning whitespace-nowrap">0件</span>
           </button>
 
         </div>
@@ -397,9 +444,9 @@ export function initDashboardModule() {
 
           <div class="flex justify-between items-center p-2 rounded bg-surface-strong border border-divider">
 
-            <span class="text-soft">起案完了／起案中:</span>
+            <span class="text-soft">起案:</span>
 
-            <span class="font-bold whitespace-nowrap"><span id="dash-drafted-done" class="text-success">0件</span>／<span id="dash-drafted-open" class="text-warning">0件</span></span>
+            <span class="font-bold whitespace-nowrap">済<span id="dash-drafted-done" class="text-success">0件</span>／全<span id="dash-drafted-total" class="text-warning">0件</span></span>
 
           </div>
 
@@ -463,10 +510,8 @@ export function initDashboardModule() {
 
             </h3>
 
-            <button type="button" id="dash-btn-mail" class="btn-secondary dash-jump-btn" title="未読メールの一覧を開く">
+            <button type="button" id="dash-btn-mail" class="btn-secondary dash-jump-btn" title="未読メールの一覧を開く" aria-label="未読メールタブを開く">
               <i data-lucide="mail" class="w-3.5 h-3.5 shrink-0"></i>
-              <span class="whitespace-nowrap">未読メール</span>
-              <span id="dash-btn-mail-count" class="font-bold text-info whitespace-nowrap">0件</span>
             </button>
 
           </div>
@@ -502,7 +547,9 @@ export function initDashboardModule() {
 
             </h3>
 
-            <button type="button" id="dash-btn-facility" class="btn-secondary dash-jump-btn">予約する</button>
+            <button type="button" id="dash-btn-facility" class="btn-secondary dash-jump-btn" title="施設予約の一覧を開く" aria-label="施設予約タブを開く">
+              <i data-lucide="building-2" class="w-3.5 h-3.5 shrink-0"></i>
+            </button>
 
           </div>
 
@@ -528,7 +575,9 @@ export function initDashboardModule() {
 
             </h3>
 
-            <button type="button" id="dash-btn-schedule" class="btn-secondary dash-jump-btn">カレンダー</button>
+            <button type="button" id="dash-btn-schedule" class="btn-secondary dash-jump-btn" title="校内行事のカレンダーを開く" aria-label="校内行事タブを開く">
+              <i data-lucide="calendar" class="w-3.5 h-3.5 shrink-0"></i>
+            </button>
 
           </div>
 
@@ -712,7 +761,7 @@ function bindDashboardEvents() {
 
   document.getElementById('dash-btn-approval')?.addEventListener('click', () => switchTab('approval'));
 
-  // 下部ナビ右ボタン: 未読メールタブを開く（件数は「未読メール」フレームと同一）
+  // 下部ナビ右ボタン: 未読メールタブを開く（アイコンのみ。件数は「未読メール」フレームが見出し行に出す）
   document.getElementById('dash-btn-mail')?.addEventListener('click', () => switchTab('mail'));
 
   // v3.1「本日の連絡」カード = 施設予約 (data-facility-open) と同じ button 慣習。
@@ -731,7 +780,7 @@ function bindDashboardEvents() {
   subscribeState((s, key) => {
     if (key !== 'unreadCounts') return;
     renderDashTodayBulletins();
-    // 未読メール件数（mail.module.js が全アカウント合計を state.mail へ書く）でフレームとボタン件数を追従する
+    // 未読メール件数（mail.module.js が全アカウント合計を state.mail へ書く）でフレーム件数を追従する
     if (typeof s.unreadCounts.mail === 'number') {
       mailSummary = { ...getMailSummary(), total: s.unreadCounts.mail };
       renderDashMailSummary();
@@ -1161,7 +1210,7 @@ export async function loadDashboardData() {
 
 
 
-  // ★ 4. 簡易承認の2件数（要回答・起案完了／起案中）と未読メールサマリーの更新
+  // ★ 4. 簡易承認の2件数（要回答・起案 済／全）と未読メールサマリーの更新
 
   // 年休等・出張サマリー (absence.module.js) を読み込み人数表示
 
@@ -1209,7 +1258,8 @@ export async function loadApprovalSummary() {
   }
 }
 
-/** 3件数と「簡易承認」ボタンの件数を描画（100件超は 99+、取得失敗は --） */
+/** 要回答と起案（済／全）の件数を描画（100件超は 99+、取得失敗は --）。
+    ジャンプボタンはアイコンのみのため件数を持たず、件数はこの本文行が担当する */
 function renderDashApprovalSummary(c) {
   const fmtCount = (n) => (n === null ? '--' : (n >= 100 ? '99+' : `${n}件`));
   const put = (id, v) => {
@@ -1217,9 +1267,9 @@ function renderDashApprovalSummary(c) {
     if (el) el.textContent = fmtCount(v);
   };
   put('dash-pending-approvals', c.toAnswer);
-  put('dash-drafted-open', c.draftedOpen);
   put('dash-drafted-done', c.draftedDone);
-  put('dash-btn-approval-count', c.toAnswer);
+  // 全 = 済（完了）＋ 起案中（未完了）。どちらか一方でも取得失敗（null）なら --
+  put('dash-drafted-total', (c.draftedDone === null || c.draftedOpen === null) ? null : c.draftedDone + c.draftedOpen);
 }
 
 /** 未読メールサマリー（件数はサーバー全履歴、行は mail.module.js の store 由来） */
@@ -1241,13 +1291,12 @@ export async function loadMailSummary() {
   renderDashMailSummary();
 }
 
-/** 未読メールフレーム（ヘッダー件数・ボタン件数・最新未読3件）を描画。行はクリック不可の面 */
+/** 未読メールフレーム（ヘッダー件数・最新未読3件）を描画。行はクリック不可の面。
+    ジャンプボタンはアイコンのみのため件数を持たず、件数は見出し行（#dash-mail-count）が担当する */
 export function renderDashMailSummary(s = mailSummary) {
   const cap = (n) => (n >= 100 ? '99+' : String(n));
   const countEl = document.getElementById('dash-mail-count');
   if (countEl) countEl.textContent = `${cap(s.total)}件`;
-  const btnCount = document.getElementById('dash-btn-mail-count');
-  if (btnCount) btnCount.textContent = `${cap(s.total)}件`;
   const listEl = document.getElementById('dash-mail-summary');
   if (!listEl) return;
   if (!s.latest.length) {
@@ -1714,7 +1763,7 @@ function renderDashNewsSummary() {
   if (!el) return;
 
   if (sharedLinks.length === 0) {
-    el.innerHTML = '<div class="dash-empty">共有された記事はまだありません。</div>';
+    el.innerHTML = '<div class="dash-empty">共有された記事はまだありません</div>';
     refreshLucideIcons();
     return;
   }

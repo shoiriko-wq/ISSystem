@@ -388,9 +388,9 @@ record('施設タイムライン名称列の局所锚（`#view-facility .facilit
   componentsCss.includes('#view-facility .timeline-scroll-container > div') &&
   componentsCss.includes('min-width: 880px'));
 
-record('README と仕様書の局所锚記述（components.css L1774-1779・標準で名称列 175px）',
-  readme.includes('L1774-1779') && readme.includes('175px') &&
-  specText.includes('L1774-1779') && specText.includes('175px'));
+record('README と仕様書の局所锚記述（components.css L1850/L1853・標準で名称列 175px）',
+  readme.includes('L1850') && readme.includes('L1853') && readme.includes('175px') &&
+  specText.includes('L1850') && specText.includes('L1853') && specText.includes('175px'));
 
 record('メール受信ボタンのIMAP失敗トーストは polling（固定 sleep 2.5秒ではない）',
   mailTest.includes("t.includes('受信できませんでした')") && mailTest.includes('for (let i = 0; i < 40'));
@@ -400,7 +400,7 @@ record('考査基本チップクリックは clicked 条件（中央→角の el
   columnsTest.includes('elementFromPoint(p.x, p.y)') &&
   columnsTest.includes('hit?.dataset?.cc === cid'));
 
-record('労いカード粒子枠の最小高さ锚（`components.css` L1947・`--size-scale` 追従の局所 rule・UI条第9条）',
+record('労いカード粒子枠の最小高さ锚（`components.css` L2017・`--size-scale` 追従の局所 rule・UI条第9条）',
   componentsCss.includes('min-height: calc(160px * var(--size-scale, 1));') &&
   specText.includes('min-height: calc(160px * var(--size-scale, 1))') &&
   readme.includes('min-height: calc(160px * var(--size-scale, 1))') &&
@@ -510,6 +510,18 @@ record('ヘッダードロップダウン検証37項目（削除・弱化なし�
   readme.includes('37項目 ALL PASSED') && specText.includes('37項目 ALL PASSED') &&
   readme.includes('#header-dropdown-layer') && specText.includes('#header-dropdown-layer') &&
   readme.includes('data-header-anchor') && specText.includes('data-header-anchor'));
+
+// --- 16. 労い文の純関数化と特別な日 19 期間ウィンドウ（v3.2.2追加19・2026-12-09） ---
+// 労い文は DOM 非依存: 純関数 buildDashEncouragementMessage() が「主文＋副文」の2文だけを組み立てる。
+// 特別な日は DASH_EVENT_PERIODS の 19 期間ウィンドウを单一来源で選ぶ（全メッセージ＝4組37文＝時刻帯5＋曜日7＋季節6＋特別19）。
+const dashJs = read('public/js/modules/dashboard.module.js');
+const fxChecks = (fxTest.match(/^\s*check\(/gm) || []).length;
+record('労い文の純関数 buildDashEncouragementMessage と特別な日 19 期間ウィンドウ DASH_EVENT_PERIODS（dashboard.module.js）、fx 検証の check 54 実測と README・仕様書の記述',
+  dashJs.includes('function buildDashEncouragementMessage(') &&
+  dashJs.includes('const DASH_EVENT_PERIODS = [') &&
+  fxChecks === 54 &&
+  readme.includes('buildDashEncouragementMessage') && specText.includes('buildDashEncouragementMessage') &&
+  readme.includes('DASH_EVENT_PERIODS') && specText.includes('DASH_EVENT_PERIODS'));
 
 // --- 表示 ---
 console.log('=== ドキュメント検証レポート ===');

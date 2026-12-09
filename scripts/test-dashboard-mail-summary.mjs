@@ -10,14 +10,15 @@
  *     （上端が校内行事カードの下端より下・右カラムの幅同一・左カラムより狭い・見出しは icon→タイトル）
  *  4. 「簡易承認」カード（見出しは「簡易承認」）と「未読メール」カードの見出し行右端ボタンは
  *     h3 と同一の見出し行内で h3 の右・カード内側右端に収まる（見出し右端）。指カーソル＋ホバーリング
- *     （3px solid リング）＋件数（簡易承認＝未回答、未読メール＝未読合計）。カード下部の2ボタングリッドは撤去済み
+ *     （3px solid リング）。ボタンはアイコンのみ（件数 span なし・title/aria-label 付き。件数は見出し行と
+ *     本文行が担当する。2026-12-07 に4種ジャンプボタンをアイコンのみへ統一）。カード下部の2ボタングリッドは撤去済み
  *  5. ボタンクリックで簡易承認タブ・メールタブへ切り替わる（サイドバー active も連動）
- *  6. 簡易承認の2件数（要回答・起案完了／起案中）はサーバーカードデータと一致（行の順は 完了／案中）。
+ *  6. 簡易承認の2件数（要回答・起案 済／全）はサーバーカードデータと一致（全＝済＋起案中）。
  *     掲示板未読の行（#dash-unread-bulletins）は撤去済み
  *  7. 行はクリック不可の面（指カーソルなし・リンク/ボタンなし）、枠線2px実線、1列・同幅・gap は本日の連絡と同一、最大3件、
  *     行の高さは固定（全行同高 74px・長件名は1行にクリップ。内容が伸びても行は伸びない）
  *     （行は mail.module.js の読み込み済み store 由来＝件数とは独立）
- *  8. mail.module.js の未読バッジ（store 合計）と state.mail がフレーム件数・ボタン件数へ追従する
+ *  8. mail.module.js の未読バッジ（store 合計）と state.mail がフレーム件数へ追従する
  *  9. 100件超は 99+件 にキャップ（120 を出さない）。復帰後は実データ（サーバー total_unread）へ戻る
  *
  * 必要環境: ISSystem サーバー稼働（https://127.0.0.1:3443）・puppeteer-core と Chrome/Chromium・DB 接続
@@ -140,6 +141,8 @@ const exp = {
   open: cardList.filter(isOpen).length,
   done: cardList.filter(isDone).length,
 };
+// 起案行は「済／全」表示（2026-12-07）: 全 = 済（完了）＋ 起案中（未完了）
+exp.total = exp.done + exp.open;
 const fmtCount = (n) => (n >= 100 ? '99+件' : n + '件');
 
 // ===== 実ブラウザ検証 =====
@@ -159,7 +162,7 @@ await page.waitForSelector('#app-container:not(.hidden)', { timeout: 10000 });
 await page.evaluate(() => document.querySelector('a[data-tab="dashboard"]').click());
 await sleep(1800);
 
-/** ダッシュボードの未読メールフレーム・下部2ボタン・件数・行を読む */
+/** ダッシュボードの未読メールフレーム・見出し行右端ボタン（アイコンのみ）・件数・行を読む */
 const snap = () => page.evaluate(async () => {
   const mail = await import('/js/modules/mail.module.js');
   const { state } = await import('/js/state.js');
@@ -176,7 +179,8 @@ const snap = () => page.evaluate(async () => {
   const schedules = cardOf('dash-today-schedules');
   const approvalCard = cardOf('dash-btn-approval');
   const newsHead = news ? (news.querySelector('h3') ? news.querySelector('h3').textContent.replace(/\s+/g, ' ').trim() : null) : null;
-  // 見出し行右端のボタン: h3 と同一の見出し行か・h3 の右か・カード内側右端に収まるか・指カーソル・件数
+  // 見出し行右端のボタン: h3 と同一の見出し行か・h3 の右か・カード内側右端に収まるか・指カーソル・
+  // アイコンのみか（件数 span なし・title/aria-label 付き。2026-12-07 に4種ジャンプボタンを統一）
   const btnInfo = (id) => {
     const el = g(id);
     if (!el) return null;
@@ -187,7 +191,7 @@ const snap = () => page.evaluate(async () => {
     const h3 = row ? row.querySelector('h3') : null;
     const cardRect = card ? card.getBoundingClientRect() : null;
     const h3Rect = h3 ? h3.getBoundingClientRect() : null;
-    const cnt = el.querySelector('[id$="-count"]');
+    const icon = el.querySelector('svg');
     return {
       w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10,
       top: Math.round(r.top), left: Math.round(r.left), right: Math.round(r.right),
@@ -197,7 +201,10 @@ const snap = () => page.evaluate(async () => {
       h3Right: h3Rect ? Math.round(h3Rect.right) : -1,
       cardRight: cardRect ? Math.round(cardRect.right) : -1,
       cardTop: cardRect ? Math.round(cardRect.top) : -1,
-      count: cnt ? cnt.textContent.trim() : null,
+      icon: !!icon,
+      aria: el.getAttribute('aria-label'),
+      title: el.getAttribute('title'),
+      hasCountSpan: !!el.querySelector('[id$="-count"]'),
     };
   };
   const mailCs = g('dash-mail-summary') ? getComputedStyle(g('dash-mail-summary')) : null;
@@ -226,10 +233,8 @@ const snap = () => page.evaluate(async () => {
     newsInSide: news ? !!news.closest('.dash-col-side') : false,
     newsHead: newsHead,
     count: txt('dash-mail-count'),
-    btnMailCount: txt('dash-btn-mail-count'),
-    btnApprovalCount: txt('dash-btn-approval-count'),
     pending: txt('dash-pending-approvals'),
-    draftedOpen: txt('dash-drafted-open'),
+    draftedTotal: txt('dash-drafted-total'),
     draftedDone: txt('dash-drafted-done'),
     btnA: btnInfo('dash-btn-approval'),
     btnM: btnInfo('dash-btn-mail'),
@@ -311,29 +316,32 @@ check('4: 「未読メール」カードの見出し行右端ボタンは h3（�
   first.btnM && first.btnM.inHeadRow === true && !!first.btnM.h3Text && first.btnM.h3Text.includes('未読メール') &&
   first.btnM.left > first.btnM.h3Right && first.btnM.right <= first.btnM.cardRight && first.btnM.top >= first.btnM.cardTop,
   { mailHead: first.btnM && first.btnM.h3Text, btnM: first.btnM });
-check('4: 見出し右端の2ボタンは button 要素で指カーソル、ホバーで枠色と背景が変化し、:focus で solid リング、件数を出す（簡易承認＝未回答・未読メール＝未読合計）',
+check('4: 見出し右端の2ボタンは button 要素で指カーソル、ホバーで枠色と背景が変化し、:focus で solid リング、アイコンのみ（件数 span なし・title/aria-label 付き）',
   hA && hM && hA.rest.cursor === 'pointer' && hM.rest.cursor === 'pointer' &&
   hA.hov.hovered === true && hM.hov.hovered === true &&
   hA.hov.border !== hA.rest.border && hA.hov.bg !== hA.rest.bg &&
   hM.hov.border !== hM.rest.border && hM.hov.bg !== hM.rest.bg &&
   ringA.style === 'solid' && ringA.w >= 2 && ringM.style === 'solid' && ringM.w >= 2 &&
-  first.btnA.count === fmtCount(exp.toAnswer) && first.btnM.count === fmtCount(EXPECT_TOTAL) &&
-  first.btnApprovalCount === fmtCount(exp.toAnswer) && first.btnMailCount === fmtCount(EXPECT_TOTAL),
-  { hA, hM, ringA, ringM, approvalBtn: first.btnApprovalCount, mailBtn: first.btnMailCount });
+  first.btnA.icon === true && first.btnM.icon === true &&
+  first.btnA.hasCountSpan === false && first.btnM.hasCountSpan === false &&
+  !!first.btnA.aria && !!first.btnM.aria && !!first.btnA.title && !!first.btnM.title,
+  { hA, hM, ringA, ringM,
+    btnA: { icon: first.btnA.icon, aria: first.btnA.aria, title: first.btnA.title, w: first.btnA.w, h: first.btnA.h },
+    btnM: { icon: first.btnM.icon, aria: first.btnM.aria, title: first.btnM.title, w: first.btnM.w, h: first.btnM.h } });
 check('4: カード下部の2ボタングリッドは撤去済み（簡易承認カード内に grid なし。ボタンは見出し行に1つずつ）',
   first.bottomGrid === 0 && first.btnA && first.btnM,
   { bottomGrid: first.bottomGrid });
 
-// ===== 6. 簡易承認の2件数（要回答・起案完了／起案中）と掲示板未読行の撤去 =====
-// 行の順（完了→案中）はラベル直後の文字列で照合する（両件数が同じ数値でも位置比較が空手にならない）
-const seqLine = `起案完了／起案中: ${fmtCount(exp.done)}／${fmtCount(exp.open)}`;
+// ===== 6. 簡易承認の2件数（要回答・起案 済／全）と掲示板未読行の撤去 =====
+// 行の順（済→全）はラベル直後の文字列で照合する（両件数が同じ数値でも位置比較が空手にならない）
+const seqLine = `起案: 済${fmtCount(exp.done)}／全${fmtCount(exp.total)}`;
 const seqOk = first.approvalCardText.includes(seqLine);
-check('6: 要回答と起案完了／起案中の2件数はサーバーカードデータと一致（行の順は 完了／案中）。掲示板未読の行（#dash-unread-bulletins）は撤去済み',
+check('6: 要回答と起案 済／全の2件数はサーバーカードデータと一致（全＝済＋起案中）。掲示板未読の行（#dash-unread-bulletins）は撤去済み',
   first.pending === fmtCount(exp.toAnswer) && first.draftedDone === fmtCount(exp.done) &&
-  first.draftedOpen === fmtCount(exp.open) && !!first.approvalCardText &&
-  first.approvalCardText.includes('起案完了／起案中:') && seqOk &&
+  first.draftedTotal === fmtCount(exp.total) && !!first.approvalCardText &&
+  first.approvalCardText.includes('起案:') && seqOk &&
   first.bulletinRow === false && !first.approvalCardText.includes('掲示板'),
-  { pending: first.pending, draftedDone: first.draftedDone, draftedOpen: first.draftedOpen, exp,
+  { pending: first.pending, draftedDone: first.draftedDone, draftedTotal: first.draftedTotal, exp,
     cardText: first.approvalCardText, bulletinRow: first.bulletinRow, seqLine });
 
 // ===== 7a. 一覧は1列（gap は本日の連絡と同一） =====
@@ -381,27 +389,24 @@ check('7: 行の高さは固定（全行同高 74px。長件名は1行にクリ�
   second.rows.length === 3 && new Set(second.rows.map((r) => r.h)).size === 1 &&
   second.rows.every((r) => r.h === 74 && r.subjLines === 1),
   { heights: second.rows.map((r) => r.h), subjLines: second.rows.map((r) => r.subjLines) });
-check('8: mail store 合計・state.mail・サイドバーバッジ・フレーム件数・ボタン件数が全アカウント未読合計へ追従',
+check('8: mail store 合計・state.mail・サイドバーバッジ・フレーム件数が全アカウント未読合計へ追従',
   second.storeTotal === EXPECT_TOTAL && second.stateMail === EXPECT_TOTAL &&
-  second.sidebar === String(EXPECT_TOTAL) && second.count === fmtCount(EXPECT_TOTAL) &&
-  second.btnMailCount === fmtCount(EXPECT_TOTAL),
+  second.sidebar === String(EXPECT_TOTAL) && second.count === fmtCount(EXPECT_TOTAL),
   { storeTotal: second.storeTotal, stateMail: second.stateMail, sidebar: second.sidebar,
-    count: second.count, btnMailCount: second.btnMailCount, expected: EXPECT_TOTAL });
+    count: second.count, expected: EXPECT_TOTAL });
 
 // ===== 9. 100件超は 99+件（120 を出さない）。復帰後は実データへ戻る =====
 const cap = await page.evaluate(async () => {
   const d = await import('/js/modules/dashboard.module.js');
   d.renderDashMailSummary({ total: 120, accounts: 2, latest: [] });
   const g = (id) => document.getElementById(id).textContent;
-  const out = { count: g('dash-mail-count'), btn: g('dash-btn-mail-count') };
+  const out = { count: g('dash-mail-count') };
   await d.loadMailSummary();
   out.restoredCount = g('dash-mail-count');
-  out.restoredBtn = g('dash-btn-mail-count');
   return out;
 });
 check('9: 未読100件超は 99+件 にキャップ（120 を出さない）。復帰後は実データ（サーバー total_unread）へ戻る',
-  cap.count === '99+件' && cap.btn === '99+件' && cap.restoredCount === fmtCount(EXPECT_TOTAL) &&
-  cap.restoredBtn === fmtCount(EXPECT_TOTAL), cap);
+  cap.count === '99+件' && cap.restoredCount === fmtCount(EXPECT_TOTAL), cap);
 
 await page.screenshot({ path: path.join(ROOT, 'scripts', 'output', 'dashboard-mail-summary.png') });
 
