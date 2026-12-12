@@ -16,11 +16,18 @@ import { parseCorsOrigin, originMatches } from './utils/origins.js';
 import { createAccessLogStream } from './utils/access-log.js';
 import config from '../config/default.js';
 import jwt from 'jsonwebtoken';
+import { applyTrustProxy } from './utils/trust-proxy.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+
+// 0. リバースプロキシの信頼（TRUST_PROXY_HOPS → config.server.trustProxyHops・v3.2.2追加22）。
+//    正の整数のときだけ app.set('trust proxy', n)（Nginx/Caddy 等を 80/443 の前面に置く構成向け）。
+//    設定時は req.ip＝X-Forwarded-For の右から n 番目（レート制限キー・morgan・監査ログ）、
+//    req.protocol＝X-Forwarded-Proto（CAページの secure 判定）。未設定・不正は直接接続（ヘッダーを一切信用しない）＝既存動作。
+applyTrustProxy(app);
 
 // 1. セキュリティヘッダー設定 (Helmet) - 開発時のクロスオリジン・静的リソース制限を緩和
 app.use(

@@ -7,7 +7,9 @@ import logger from '../utils/logger.js';
 
 /**
  * ループバック IP 判定 (v3.0.8, §15 監査 #5: stack 出力秘匿)
- * trust proxy 未設定 = req.ip はソケット直結地址。X-Forwarded-For は信用しない。
+ * trust proxy 未設定 = req.ip はソケット直結アドレス。X-Forwarded-For は信用しない。
+ * TRUST_PROXY_HOPS=<n> 設定時は req.ip がプロキシ経由の実クライアント（XFF の右から n 番目）になり、
+ * ローカル開発でもプロキシ越しの要求はループバック扱いされない（stack は従来どおり秘匿）。
  * 127.x / ::1 / ::ffff:127.x をローカルとみなす。
  */
 function isLoopbackIp(ip) {

@@ -2,7 +2,9 @@
  * レート制限ミドルウェア (v3.0.7: ログイン・招待コード登録/リセット・招待コード発行の総当たり対策)
  * express-rate-limit v8・メモリストア（単一サーバーのプロセス内ウィンドウ）。
  * keyGenerator が req.ip + 識別子/コード のカスタムキーを生成するため、IP 正規化オプションは不要。
- * trust proxy 未設定なので req.ip はソケット直結アドレス（X-Forwarded-For は信用されない）。
+ * 既定（TRUST_PROXY_HOPS 未設定）は trust proxy オフで req.ip はソケット直結アドレス（X-Forwarded-For は信用されない）。
+ * TRUST_PROXY_HOPS=<n> 設定時は req.ip が X-Forwarded-For の右から n 番目（src/utils/trust-proxy.js）になり、
+ * ipKeyGenerator も同じ req.ip を束ねるキーへ追従する（IPv6 /48・IPv4 はそのまま）。
  * - ログイン: IP + 識別子（小文字正規化）キー、失敗のみカウント（成功はスキップ）、15分 5 回 → 429
  * - 招待コード登録: IP + コードキー、15分 5 試行 → 429（コード単位試行カウンタ）
  * - 招待コードによるパスワードリセット: IP + コード + staff_code キー、15分 5 試行 → 429

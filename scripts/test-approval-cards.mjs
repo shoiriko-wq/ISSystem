@@ -228,6 +228,12 @@ async function createCard(page, opt) {
   await page.click('#card-create-btn');
   await page.waitForSelector('#card-create-modal:not(.hidden)', { timeout: 8000 });
   await page.select('#card-type', opt.type);
+  // 名簿は取得後に非同期で描画される（cold fetch では入力を挟んでも収まらないことがあり、
+  // 取得前に targetState を取ると total:0 で flaky になる → 描画待ってから対象操作へ進む。
+  // タイムアウト時は従来どおり空一覧で FAIL する動作を維持する）
+  await page
+    .waitForFunction(() => document.querySelectorAll('#card-target-list input').length > 0, { timeout: 8000 })
+    .catch(() => {});
   const area = await page.evaluate(() => ({
     labelHidden: document.getElementById('card-options-label').classList.contains('hidden'),
     textareaHidden: document.getElementById('card-options').classList.contains('hidden'),

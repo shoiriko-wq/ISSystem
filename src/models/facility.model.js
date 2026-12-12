@@ -48,7 +48,7 @@ export const DEFAULT_FACILITY_CATEGORIES = [
   { code: 'LAB', name: '工作室・ラボ', icon: 'flask-conical', sort_order: 5 },
   { code: 'SPECIAL', name: '特別教室', icon: 'microscope', sort_order: 6 },
   { code: 'OUTDOOR', name: '屋外', icon: 'tree-pine', sort_order: 7 },
-  { code: 'EQUIPMENT', name: '備品', icon: 'cube', sort_order: 8 },
+  { code: 'EQUIPMENT', name: '備品', icon: 'box', sort_order: 8 },
   { code: 'VEHICLE', name: '車両', icon: 'bus', sort_order: 9 },
   { code: 'OTHER', name: 'その他', icon: 'square', sort_order: 10 },
 ];

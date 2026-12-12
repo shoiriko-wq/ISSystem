@@ -12,8 +12,13 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import { caController } from './controllers/ca.controller.js';
 import { CA_FILE_NAME } from './services/ca.service.js';
+import { applyTrustProxy } from './utils/trust-proxy.js';
 
 const insecureApp = express();
+
+// リバースプロキシの信頼（TRUST_PROXY_HOPS → config.server.trustProxyHops・v3.2.2追加22。src/app.js と同じ規約）。
+// 正の整数のときだけ app.set('trust proxy', n)。未設定・不正は直接接続（ヘッダーを一切信用しない）。
+applyTrustProxy(insecureApp);
 
 // セキュリティヘッダー（ページはインラインスタイルのみ、スクリプトは使用しない）
 // helmet の既定 COOP（same-origin）は「安全でない origin」では Chrome に無視され、

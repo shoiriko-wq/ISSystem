@@ -5,12 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>職員室内リアルタイム情報共有システム - ISSystem</title>
   
-  <!-- Tailwind CSS & Lucide Icons CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Lucide Icons ローカルvendor（v1.89.0ピン留め・public/vendor/lucide/lucide.min.js） -->
+  <script src="/vendor/lucide/lucide.min.js"></script>
 
-  <!-- Socket.io CDN -->
-  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <!-- Socket.IO クライアント自前配信（socket.io 4.8.4 サーバー同梱の /socket.io/socket.io.js・サーバーと同一バージョン） -->
+  <script src="/socket.io/socket.io.js"></script>
 
   <!-- メインエントリーポイント -->
   <script type="module" src="js/main.js"></script>
@@ -23,6 +22,9 @@
   <link rel="stylesheet" href="css/animations.css">
   <link rel="stylesheet" href="css/layouts.css">
   <link rel="stylesheet" href="css/readability.css">
+  <!-- Tailwind CSS v3.4.17 ビルド成果物（npm run build:css → public/css/tailwind.css・Git追跡）。
+       末尾読み込みで従来 Play CDN が head 末尾に注入していた <style>（実測: head の最終子要素）と同一カスケード順を再現 -->
+  <link rel="stylesheet" href="css/tailwind.css">
 </head>
 <body class="bg-main text-main font-sans antialiased min-h-screen max-h-screen overflow-hidden flex flex-col">
 

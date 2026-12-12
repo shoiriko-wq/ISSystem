@@ -148,7 +148,7 @@ function filterBarHtml(plan) {
     </select>
     <span id="exam-sub-filter-count" class="text-[10px] text-muted font-semibold"></span>
     <button id="exam-sub-filter-clear" class="btn-secondary py-1 px-2 text-[10px] flex items-center gap-1">
-      <i data-lucide="filter-off" class="w-3 h-3"></i> 全件表示
+      <i data-lucide="filter-x" class="w-3 h-3"></i> 全件表示
     </button>
     <span class="text-[10px] text-muted">選択した教科・学年だけを表示します（非表示の行も登録済みで、表示行のみ編集します）</span>
   </div>`;

@@ -1,0 +1,7 @@
+/* Tailwind エントリ（Play CDN 相当の base(preflight)+components+utilities を生成）。
+   出力先 public/css/tailwind.css は index.html の head 最終位置（readability.css の後）で
+   読み込み、従来 Play CDN が head 末尾に注入していた <style> と同一カスケード順を再現する。
+   ビルド: npm run build:css（クラス追加・変更時は必ず再ビルドこと。成果物は Git 追跡）。 */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

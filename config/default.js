@@ -24,6 +24,17 @@ const toFloat = (value, fallback) => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 
+// TRUST_PROXY_HOPS（信頼するリバースプロキシのホップ数）の解析（v3.2.2追加22）。
+// 正の整数のみその数を受け入れ（app.set('trust proxy', n)）、
+// 未設定・不正（0・負数・小数・非数字）は false＝直接接続（Express 既定の trust proxy false＝X-Forwarded-* を一切信用しない）。
+// 適用は src/utils/trust-proxy.js の applyTrustProxy()（src/app.js と src/app.insecure.js が呼ぶ）。
+export function parseTrustProxyHops(raw) {
+  const str = String(raw ?? '').trim();
+  if (!/^\d+$/.test(str)) return false;
+  const hops = Number.parseInt(str, 10);
+  return hops > 0 ? hops : false;
+}
+
 // メール暗号化モードの許可値 (none = 暗号化なし, starttls, tls = TLS 直結)
 const MAIL_TLS_MODES = ['none', 'starttls', 'tls'];
 
@@ -68,6 +79,8 @@ const config = {
     port: toInt(process.env.PORT, 3000),
     // 非HTTP（CA配布専用）サーバーの監視ホスト
     host: process.env.HOST || '0.0.0.0',
+    // リバースプロキシの信頼（TRUST_PROXY_HOPS・v3.2.2追加22）。正の整数＝ホップ数、未設定・不正は false（直接接続）
+    trustProxyHops: parseTrustProxyHops(process.env.TRUST_PROXY_HOPS),
   },
 
   // 2. 認証・セキュリティ設定 (auth.middleware.js / auth.service.js / socket.index.js が参照)
@@ -283,4 +296,5 @@ if (config.db.type !== 'postgres') {
 }
 
 export default config;
+// parseTrustProxyHops は上（export function）でエクスポート済みなのでこの行には並べない（重複 export 構文エラー防止）
 export { config, MAIL_TLS_MODES };

@@ -73,7 +73,10 @@ export const logger = {
    */
   async logFromRequest(req, action, target, details = {}) {
     const userId = req.user?.id || null;
-    const ipAddress = req.headers['x-forwarded-for'] || req.socket?.remoteAddress || null;
+    // v3.2.2追加22: req.ip 優先へ変更（TRUST_PROXY_HOPS が trust proxy を制御）。
+    // 未設定時 req.ip＝ソケットの直接アドレス（X-Forwarded-For は信用されない＝既存動作と同一）。
+    // 設定時 req.ip＝XFF の右から n 番目（実クライアント）。生 XFF は読まない（spoofing・チェーン文字列の混入を防止）。
+    const ipAddress = req.ip || req.socket?.remoteAddress || null;
     const userAgent = req.headers['user-agent'] || null;
 
     return this.log({

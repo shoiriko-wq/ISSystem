@@ -175,7 +175,9 @@ const walkTest = (dir) => {
 walkTest(path.join(ROOT, 'test'));
 const testRe = new RegExp('^\\s*(test|it)(\\.[A-Za-z]+)*\\(', 'gm');
 const testDefs = suiteFiles.reduce((n, f) => n + (fs.readFileSync(f, 'utf8').match(testRe) || []).length, 0);
-const uiCount = (allScript.match(/npm run /g) || []).length;
+// v3.2.2追加21: test:ui:all の先頭に `npm run build:css`（ビルド手順＝UIスクリプトではない）が入ったため、
+// スクリプト数は `npm run test:ui:` の出現数だけ数える（従来は `npm run ` 全数で build:css を誤計上していた）
+const uiCount = (allScript.match(/npm run test:ui:/g) || []).length;
 record(`README のスイート数一致（実測 ${suiteFiles.length}スイート）`, readme.includes(`${suiteFiles.length}スイート`));
 record(`README のテスト数一致（実測 ${testDefs}テスト）`, readme.includes(`${testDefs}テスト`));
 record(`README の UI スクリプト数一致（実測 ${uiCount}スクリプト）`, readme.includes(`${uiCount}スクリプト`));
@@ -522,6 +524,67 @@ record('労い文の純関数 buildDashEncouragementMessage と特別な日 19 �
   fxChecks === 54 &&
   readme.includes('buildDashEncouragementMessage') && specText.includes('buildDashEncouragementMessage') &&
   readme.includes('DASH_EVENT_PERIODS') && specText.includes('DASH_EVENT_PERIODS'));
+
+// --- 17. 外部CDN依存の撤去: Tailwind/Socket.IO 自前配信（v3.2.2追加20・21・2026-12-10） ---
+// 外部CDNの配信依存はゼロ: cdn.tailwindcss.com / cdn.socket.io / unpkg / jsdelivr / Google Fonts は
+// index.html と fixture に出してはいけない。Tailwind v3.4.17（Play CDN の実配信版にピン留め・
+// curl -sI https://cdn.tailwindcss.com → 302 /3.4.17 を実測）を tailwindcss CLI（npm run build:css）で
+// ビルドし public/css/tailwind.css を配信。link は head 末尾（readability.css の後）に置き、
+// Play CDN が head 末尾へ注入していた <style>（実測: head の最終子要素）と同一カスケード順を再現する。
+// Socket.IO クライアントはサーバー同梱の /socket.io/socket.io.js（4.8.4＝サーバーと同一バージョン）。
+const twCss = read('public/css/tailwind.css');
+const twConfig = read('tailwind.config.js');
+const twInput = read('tailwind.input.css');
+const framesFixture = read('scripts/fixtures/dashboard-frames-fixture.html');
+const cdnPatterns = ['cdn.tailwindcss.com', 'cdn.socket.io', 'unpkg.com', 'jsdelivr', 'fonts.googleapis', 'fonts.gstatic'];
+const cdnHits = cdnPatterns.filter((p) => uiHtml.includes(p) || framesFixture.includes(p));
+record('外部CDN参照ゼロ（index.html と dashboard-frames fixture で cdn.tailwindcss/cdn.socket.io/unpkg/jsdelivr/Google Fonts = 0件）＋自前パスの配置（/socket.io/socket.io.js、css/tailwind.css、fixture は /public/css/tailwind.css）',
+  cdnHits.length === 0 &&
+  uiHtml.includes('<script src="/socket.io/socket.io.js"></script>') &&
+  uiHtml.includes('<link rel="stylesheet" href="css/tailwind.css">') &&
+  framesFixture.includes('<link rel="stylesheet" href="/public/css/tailwind.css">'),
+  cdnHits.length ? cdnHits.join(',') : '');
+record('Tailwind v3.4.17 ビルド構成（config の content 3 globs、input のディレクティブ3種、tailwind.css に v3.4.17 ヘッダ、package.json の build:css と devDeps ピン留め 3.4.17、test:ui:all 先頭の build:css）',
+  twConfig.includes("'./public/index.html'") &&
+  twConfig.includes("'./public/js/**/*.js'") &&
+  twConfig.includes("'./scripts/fixtures/*.html'") &&
+  twInput.includes('@tailwind base;') && twInput.includes('@tailwind components;') && twInput.includes('@tailwind utilities;') &&
+  twCss.includes('tailwindcss v3.4.17') &&
+  scripts['build:css'] === 'tailwindcss -c tailwind.config.js -i tailwind.input.css -o public/css/tailwind.css' &&
+  (pkg.devDependencies || {}).tailwindcss === '3.4.17' &&
+  allScript.startsWith('npm run build:css &&'));
+record('仕様書 §17・§18 と README に v3.2.2追加21（Tailwind/Socket.IO 自前配信と build:css ビルド手順）の記述',
+  specText.includes('v3.2.2追加21') && specText.includes('build:css') &&
+  readme.includes('v3.2.2追加21') && readme.includes('build:css'));
+
+// --- 18. リバースプロキシの信頼（TRUST_PROXY_HOPS → req.ip / req.protocol。v3.2.2追加22・2026-12-11） ---
+// 80/443 の前面に Nginx/Caddy 等のリバースプロキシを置く構成ではソケットの直接アドレスがプロキシのアドレスになる。
+// parseTrustProxyHops は正の整数のみ受け入れ（0・負数・小数・非数値・空 → false＝直接接続、X-Forwarded-For / X-Forwarded-Proto を一切信用しない）。
+// applyTrustProxy は正の整数のときだけ app.set('trust proxy', n) を呼ぶ（src/app.js と src/app.insecure.js の両方）。
+// logger.logFromRequest は req.ip を使う（生 XFF チェーンは読まない＝偽造チェーン文字列の混入を防止）。
+const trustProxyUtil = read('src/utils/trust-proxy.js');
+const trustProxyTest = read('test/trust-proxy.test.js');
+const trustItDefs = (trustProxyTest.match(/^\s*(test|it)(\.[A-Za-z]+)*\(/gm) || []).length;
+record('parseTrustProxyHops は正の整数のみ受理（config/default.js）＋applyTrustProxy が app.js と app.insecure.js の両方に適用（src/utils/trust-proxy.js）',
+  read('config/default.js').includes('export function parseTrustProxyHops') &&
+  read('config/default.js').includes('trustProxyHops: parseTrustProxyHops(process.env.TRUST_PROXY_HOPS)') &&
+  trustProxyUtil.includes('export function applyTrustProxy') &&
+  read('src/app.js').includes('applyTrustProxy(app)') &&
+  read('src/app.insecure.js').includes('applyTrustProxy(insecureApp)'));
+record('README に TRUST_PROXY_HOPS の環境変数表行＋リバースプロキシ（Nginx）節＋テストスイート表の trust-proxy 行（25項目）',
+  readme.includes('TRUST_PROXY_HOPS') &&
+  readme.includes('parseTrustProxyHops') &&
+  readme.includes('applyTrustProxy') &&
+  readme.includes('リバースプロキシ（Nginx') &&
+  readme.split('\n').some((l) => l.startsWith('| `test/trust-proxy.test.js`') && l.includes('25項目 ALL PASS')));
+record('仕様書 §5 のミドルウェア順・レート制限と §17/§18 に TRUST_PROXY_HOPS（v3.2.2追加22）の記述',
+  specText.includes('TRUST_PROXY_HOPS') &&
+  specText.includes('applyTrustProxy') &&
+  specText.includes('v3.2.2追加22'));
+record('.env テンプレ両方に TRUST_PROXY_HOPS の記載＋test/trust-proxy.test.js は 25 項目',
+  read('.env.example').includes('TRUST_PROXY_HOPS') &&
+  read('.env.advanced.example').includes('TRUST_PROXY_HOPS') &&
+  trustItDefs === 25);
 
 // --- 表示 ---
 console.log('=== ドキュメント検証レポート ===');

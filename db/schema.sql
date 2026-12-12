@@ -1505,7 +1505,7 @@ VALUES
   (5, 'LAB', '工作室・ラボ', 'flask-conical', 5),
   (6, 'SPECIAL', '特別教室', 'microscope', 6),
   (7, 'OUTDOOR', '屋外', 'tree-pine', 7),
-  (8, 'EQUIPMENT', '備品', 'cube', 8),
+  (8, 'EQUIPMENT', '備品', 'box', 8),
   (9, 'VEHICLE', '車両', 'bus', 9),
   (10, 'OTHER', 'その他', 'square', 10)
 ON CONFLICT (id) DO NOTHING;
@@ -1520,7 +1520,7 @@ VALUES
   ('LAB', '工作室・ラボ', 'flask-conical', 5),
   ('SPECIAL', '特別教室', 'microscope', 6),
   ('OUTDOOR', '屋外', 'tree-pine', 7),
-  ('EQUIPMENT', '備品', 'cube', 8),
+  ('EQUIPMENT', '備品', 'box', 8),
   ('VEHICLE', '車両', 'bus', 9),
   ('OTHER', 'その他', 'square', 10)
 ON CONFLICT (code) DO NOTHING;
