@@ -5,7 +5,7 @@
  */
 
 import { apiGet, apiPost, apiPut, apiDelete } from '../api.js';
-import { escapeHTML, refreshLucideIcons, openModal, closeModal, showToast, formatDate, userAvatarHtml } from '../ui-helpers.js';
+import { escapeHTML, refreshLucideIcons, setupFolderTabScroll, openModal, closeModal, showToast, formatDate, userAvatarHtml } from '../ui-helpers.js';
 import { state } from '../state.js';
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -210,14 +210,15 @@ function eventChipHtml(ev, extra = 'w-full') {
   </button>`;
 }
 
-/** 表示モードタブ（カレンダー／1日一覧）の活性表示。role=tablist の aria-selected も同期 */
+/** 表示モードタブ（カレンダー／1日一覧）の活性表示。role=tablist の aria-selected も同期。
+    外観（面色・枠・せり出し）は [aria-selected] で .folder-tabs コンポーネント CSS が全て管理する */
 function paintModeButtons() {
   const cal = document.getElementById('sched-mode-calendar');
   const lst = document.getElementById('sched-mode-list');
   if (!cal || !lst) return;
-  const base = 'sched-mode-btn px-3 py-2 text-xs font-bold flex items-center gap-1.5';
-  cal.className = `${base} ${viewMode === 'calendar' ? 'bg-accent-soft text-accent-strong' : 'text-soft hover-surface-soft'}`;
-  lst.className = `${base} border-l border-main ${viewMode === 'list' ? 'bg-accent-soft text-accent-strong' : 'text-soft hover-surface-soft'}`;
+  const base = 'folder-tabs__btn sched-mode-btn text-xs';
+  cal.className = base;
+  lst.className = base;
   cal.setAttribute('aria-selected', String(viewMode === 'calendar'));
   lst.setAttribute('aria-selected', String(viewMode === 'list'));
 }
@@ -282,19 +283,27 @@ function renderScheduleView() {
       <div id="sched-filter-chips"></div>
     </div>
 
-    <!-- ★ カレンダー枠：上部タブ（カレンダー／1日一覧）で表示モードを切り替える。
-         年月ナビ（‹ [年月] ›）は表示部（7列グリッド）の中心直上、タブの下に出る -->
-    <div id="sched-calendar-frame" class="card p-3" role="group" aria-label="スケジュール表示">
-      <div id="sched-mode-tabs" class="flex rounded-lg border border-main overflow-hidden bg-surface mb-3" role="tablist" aria-label="表示モード">
+    <!-- ★ フォルダ見出しタブ（folder-tabs: カレンダー／1日一覧）はカレンダー枠の外側（直上）に置き、
+         枠の天端の線に活性タブが座り込んで融合する（考査面板と同じ継ぎ目仕組み・CSS の
+         #sched-mode-tabs + #sched-calendar-frame{margin-top:-2px} が帯下端の 2px へ巻き込む）。
+         帯の左端は枠の左端と揃う（width:fit-content・親は同一コンテナ）。
+         chevron は左（prev）／右（next）に split 配置（はみ出し時のみ表示）。
+         ここに Tailwind の margin ユーティリティ（mb-* 等）を付けない（tailwind.css が後勝ちで上書きする） -->
+    <div id="sched-mode-tabs" class="folder-tabs">
+      <button type="button" class="folder-tabs__nav" data-folder-nav="prev" aria-label="タブを左へスクロール" hidden><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+      <div class="folder-tabs__list" role="tablist" aria-label="表示モード">
         <button type="button" id="sched-mode-calendar" data-mode="calendar" role="tab" aria-selected="true"
-                aria-controls="sched-view-area" class="sched-mode-btn px-3 py-2 text-xs font-bold flex items-center gap-1.5">
+                aria-controls="sched-view-area" class="folder-tabs__btn sched-mode-btn text-xs">
           <i data-lucide="calendar" class="w-3.5 h-3.5"></i> カレンダー
         </button>
         <button type="button" id="sched-mode-list" data-mode="list" role="tab" aria-selected="false"
-                aria-controls="sched-view-area" class="sched-mode-btn px-3 py-2 text-xs font-bold flex items-center gap-1.5 border-l border-main">
+                aria-controls="sched-view-area" class="folder-tabs__btn sched-mode-btn text-xs">
           <i data-lucide="rows-3" class="w-3.5 h-3.5"></i> 1日一覧
         </button>
       </div>
+      <button type="button" class="folder-tabs__nav" data-folder-nav="next" aria-label="タブを右へスクロール" hidden><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+    </div>
+    <div id="sched-calendar-frame" class="card p-3" role="group" aria-label="スケジュール表示">
       <div id="sched-view-area" role="tabpanel" aria-labelledby="sched-mode-calendar"></div>
     </div>
   `;
@@ -306,6 +315,8 @@ function renderScheduleView() {
 
   bindHeaderEvents();
   refreshLucideIcons();
+  // folder-tabs: アイコン描画後の幅で計測する（はみ出し時のみ chevron・活性タブを見える位置へ）
+  setupFolderTabScroll(document.getElementById('sched-mode-tabs'));
 }
 
 /** 部署カテゴリチップ（選択中=着色+リング+check、非選択=破線・薄色、デフォルトは全選択） */

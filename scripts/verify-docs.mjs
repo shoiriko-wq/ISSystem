@@ -239,12 +239,24 @@ const cardsUiRow = uiRows.find((l) => l.includes('test:ui:cards')) || '';
 const socketUiRow = uiRows.find((l) => l.includes('test:ui:card-socket')) || '';
 const apiCardsRow = uiRows.find((l) => l.includes('/api/approvals/cards') && l.includes('simplecard.controller.js')) || '';
 
-record('README cards 実測値+処理済み条（1,170行・67項目・DISMISSED・#card-dismiss-btn・broadcastPrivate・include_dismissed・badge-needresp/badge-done）',
-  cardsUiRow.includes('1,170行') && cardsUiRow.includes('67項目') && cardsUiRow.includes('処理済み') &&
+record('README cards 実測値+処理済み条（1,245行・75項目・DISMISSED・#card-dismiss-btn・broadcastPrivate・include_dismissed・badge-needresp/badge-done）',
+  cardsUiRow.includes('1,245行') && cardsUiRow.includes('75項目') && cardsUiRow.includes('処理済み') &&
   cardsUiRow.includes('DISMISSED') && cardsUiRow.includes('#card-dismiss-btn') && cardsUiRow.includes('broadcastPrivate') &&
   cardsUiRow.includes('include_dismissed') &&
   cardsUiRow.includes('badge-needresp') && cardsUiRow.includes('badge-done') &&
   cardsUiRow.includes('#cards-list .border.border-info') && cardsUiRow.includes('#cards-list .border.border-main'));
+
+// --- 9b. チャット承認カード固定バナー（#chat-card-banner。v3.2.2追加25・2026-12-13） ---
+// card_id を持つ専用部屋だけヘッダー直下に出す静的バナー（chat.module.js の renderCardBanner が hidden を付け外し、
+// cards.module.js が chat:card-banner-open-detail で詳細モーダルを開く。行高を変えない flex-shrink:0 帯）
+const chatModuleText = read('public/js/modules/chat.module.js');
+const cardsModuleText = read('public/js/modules/cards.module.js');
+const compCssText = read('public/css/components.css');
+record('README/仕様書にチャット承認カード固定バナー（#chat-card-banner）の記述がある（追加25）',
+  readme.includes('#chat-card-banner') && specText.includes('#chat-card-banner'));
+record('バナー配線: chat.module.js の renderCardBanner/resetCardBanner・cards.module.js の chat:card-banner-open-detail・components.css の .chat-card-banner rule',
+  chatModuleText.includes('renderCardBanner') && chatModuleText.includes('resetCardBanner') &&
+  cardsModuleText.includes('chat:card-banner-open-detail') && compCssText.includes('.chat-card-banner'));
 
 record('README card-socket 実測値+処理済み条（318行・16項目・card:dismissed・user:<id> のみ）',
   socketUiRow.includes('318行') && socketUiRow.includes('16項目') && socketUiRow.includes('card:dismissed') &&
@@ -518,10 +530,10 @@ record('ヘッダードロップダウン検証37項目（削除・弱化なし�
 // 特別な日は DASH_EVENT_PERIODS の 19 期間ウィンドウを单一来源で選ぶ（全メッセージ＝4組37文＝時刻帯5＋曜日7＋季節6＋特別19）。
 const dashJs = read('public/js/modules/dashboard.module.js');
 const fxChecks = (fxTest.match(/^\s*check\(/gm) || []).length;
-record('労い文の純関数 buildDashEncouragementMessage と特別な日 19 期間ウィンドウ DASH_EVENT_PERIODS（dashboard.module.js）、fx 検証の check 54 実測と README・仕様書の記述',
+record('労い文の純関数 buildDashEncouragementMessage と特別な日 19 期間ウィンドウ DASH_EVENT_PERIODS（dashboard.module.js）、fx 検証の check 28 実測と README・仕様書の記述',
   dashJs.includes('function buildDashEncouragementMessage(') &&
   dashJs.includes('const DASH_EVENT_PERIODS = [') &&
-  fxChecks === 54 &&
+  fxChecks === 28 &&
   readme.includes('buildDashEncouragementMessage') && specText.includes('buildDashEncouragementMessage') &&
   readme.includes('DASH_EVENT_PERIODS') && specText.includes('DASH_EVENT_PERIODS'));
 

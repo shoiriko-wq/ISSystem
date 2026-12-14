@@ -104,30 +104,30 @@ function dashJstKey(now = new Date()) {
  * 特別な日（学校の節目・季節の節目）を「期間ウィンドウ」で保持する。
  * 始業式・終業式・仕事始め・新年度は年度によって平日がずれるため、from/to の期間で捕捉し
  * 同じ労い文を 3 日前後表示する（単日の項目は from === to）。
- * fx は粒子アニメーションテーマ。label はプレビューセレクト表示用。
+ * fx は粒子アニメーションテーマ。
  * 12/24–28 のように期間が重なる年は、先に定義した項目（クリスマス→第2学期終業式）を優先する。
  * 日付は概算（年により ± 日）。学校で運用時は .env ではなくこの表で調整する。
  */
 const DASH_EVENT_PERIODS = [
-  { key: '01-01..01-03', label: '年始 (1/1–1/3)', from: '01-01', to: '01-03', fx: 'newyear', msg: 'あけましておめでとうございます。穏やかな気持ちで新年をお迎えください。' },
-  { key: '01-05..01-06', label: '仕事始め (1/5–1/6)', from: '01-05', to: '01-06', fx: 'newyear', msg: '仕事始めですね。まずは挨拶と身辺整理から軽やかに。' },
-  { key: '01-07..01-09', label: '3学期始業式 (1/7–1/9)', from: '01-07', to: '01-09', fx: 'confetti', msg: '3学期のスタートです。学年のまとめに向けて無理なく歩みを進めましょう。' },
-  { key: '01-16..01-20', label: '大学入学共通テスト・入試期 (1/16–1/20)', from: '01-16', to: '01-20', fx: 'none', msg: '入試シーズンが本格化しますね。緊張が続く時期ですので、一息つく時間も大切に。' },
-  { key: '02-01..02-15', label: '一般入試・出願対応期 (2/1–2/15)', from: '02-01', to: '02-15', fx: 'none', msg: '入試関連の業務が重なる頃ですね。体調を崩さぬよう無理のないペースで。' },
-  { key: '02-27..03-02', label: '卒業式シーズン (2/27–3/2)', from: '02-27', to: '03-02', fx: 'sakura', msg: '旅立ちの季節ですね。生徒たちの門出を支える日々の準備、お疲れさまです。' },
-  { key: '03-23..03-24', label: '3学期終業式 (3/23–3/24)', from: '03-23', to: '03-24', fx: 'confetti', msg: '修了おめでとうございます。次年度に向けた準備も少しずつ整えていきましょう。' },
-  { key: '04-01..04-03', label: '新年度 (4/1–4/3)', from: '04-01', to: '04-03', fx: 'sakura', msg: '新年度が始まりました。慌ただしい時期ですので体調管理も大切に。' },
-  { key: '04-08..04-10', label: '1学期始業式・入学式 (4/8–4/10)', from: '04-08', to: '04-10', fx: 'sakura', msg: '1学期の始まりと新入生を迎える時期ですね。新しい出会いを大切にしながら進めましょう。' },
-  { key: '04-29..05-05', label: 'ゴールデンウィーク (4/29–5/5)', from: '04-29', to: '05-05', fx: 'none', msg: 'ゴールデンウィーク期間ですね。少しでも心と体を休める時間が取れますように。' },
-  { key: '05-06..05-08', label: 'GW明けリズム回復期 (5/6–5/8)', from: '05-06', to: '05-08', fx: 'none', msg: '連休明けは無理をせず、少しずつ日常のペースを取り戻していきましょう。' },
-  { key: '07-17..07-20', label: '1学期終業式 (7/17–7/20)', from: '07-17', to: '07-20', fx: 'confetti', msg: '1学期お疲れさまでした。夏休みは心身をリフレッシュする時間にしてください。' },
-  { key: '08-13..08-16', label: 'お盆期間 (8/13–8/16)', from: '08-13', to: '08-16', fx: 'none', msg: 'お盆の時期ですね。夏季休業中はしっかり英気を養う時間も確保してください。' },
-  { key: '09-01..09-03', label: '2学期始業式 (9/1–9/3)', from: '09-01', to: '09-03', fx: 'confetti', msg: '2学期が始まりました。日常のリズムを取り戻しながら進めましょう。' },
-  { key: '12-23', label: 'クリスマスイブ前夜 (12/23)', from: '12-23', to: '12-23', fx: 'santa', msg: 'もうすぐクリスマスですね。年末に向けて気ぜわしくなる頃です。' },
-  { key: '12-24', label: 'クリスマスイブ (12/24)', from: '12-24', to: '12-24', fx: 'santa', msg: 'クリスマスイブですね。ほっとできるひとときがありますように。' },
-  { key: '12-25', label: 'クリスマス (12/25)', from: '12-25', to: '12-25', fx: 'santa', msg: 'クリスマスですね。年内残りの日々も穏やかに過ごせますように。' },
-  { key: '12-26..12-28', label: '2学期終業式 (12/26–12/28)', from: '12-26', to: '12-28', fx: 'santa', msg: '2学期お疲れさまでした。冬休みはゆっくり体を休めてください。' },
-  { key: '12-29..12-31', label: '年末・大掃除 (12/29–12/31)', from: '12-29', to: '12-31', fx: 'snow', msg: '年の瀬ですね。大掃除や片づけも無理のないペースで進めましょう。' },
+  { key: '01-01..01-03', from: '01-01', to: '01-03', fx: 'newyear', msg: 'あけましておめでとうございます。穏やかな気持ちで新年をお迎えください。' },
+  { key: '01-05..01-06', from: '01-05', to: '01-06', fx: 'newyear', msg: '仕事始めですね。まずは挨拶と身辺整理から軽やかに。' },
+  { key: '01-07..01-09', from: '01-07', to: '01-09', fx: 'confetti', msg: '3学期のスタートです。学年のまとめに向けて無理なく歩みを進めましょう。' },
+  { key: '01-16..01-20', from: '01-16', to: '01-20', fx: 'none', msg: '入試シーズンが本格化しますね。緊張が続く時期ですので、一息つく時間も大切に。' },
+  { key: '02-01..02-15', from: '02-01', to: '02-15', fx: 'none', msg: '入試関連の業務が重なる頃ですね。体調を崩さぬよう無理のないペースで。' },
+  { key: '02-27..03-02', from: '02-27', to: '03-02', fx: 'sakura', msg: '旅立ちの季節ですね。生徒たちの門出を支える日々の準備、お疲れさまです。' },
+  { key: '03-23..03-24', from: '03-23', to: '03-24', fx: 'confetti', msg: '修了おめでとうございます。次年度に向けた準備も少しずつ整えていきましょう。' },
+  { key: '04-01..04-03', from: '04-01', to: '04-03', fx: 'sakura', msg: '新年度が始まりました。慌ただしい時期ですので体調管理も大切に。' },
+  { key: '04-08..04-10', from: '04-08', to: '04-10', fx: 'sakura', msg: '1学期の始まりと新入生を迎える時期ですね。新しい出会いを大切にしながら進めましょう。' },
+  { key: '04-29..05-05', from: '04-29', to: '05-05', fx: 'none', msg: 'ゴールデンウィーク期間ですね。少しでも心と体を休める時間が取れますように。' },
+  { key: '05-06..05-08', from: '05-06', to: '05-08', fx: 'none', msg: '連休明けは無理をせず、少しずつ日常のペースを取り戻していきましょう。' },
+  { key: '07-17..07-20', from: '07-17', to: '07-20', fx: 'confetti', msg: '1学期お疲れさまでした。夏休みは心身をリフレッシュする時間にしてください。' },
+  { key: '08-13..08-16', from: '08-13', to: '08-16', fx: 'none', msg: 'お盆の時期ですね。夏季休業中はしっかり英気を養う時間も確保してください。' },
+  { key: '09-01..09-03', from: '09-01', to: '09-03', fx: 'confetti', msg: '2学期が始まりました。日常のリズムを取り戻しながら進めましょう。' },
+  { key: '12-23', from: '12-23', to: '12-23', fx: 'santa', msg: 'もうすぐクリスマスですね。年末に向けて気ぜわしくなる頃です。' },
+  { key: '12-24', from: '12-24', to: '12-24', fx: 'santa', msg: 'クリスマスイブですね。ほっとできるひとときがありますように。' },
+  { key: '12-25', from: '12-25', to: '12-25', fx: 'santa', msg: 'クリスマスですね。年内残りの日々も穏やかに過ごせますように。' },
+  { key: '12-26..12-28', from: '12-26', to: '12-28', fx: 'santa', msg: '2学期お疲れさまでした。冬休みはゆっくり体を休めてください。' },
+  { key: '12-29..12-31', from: '12-29', to: '12-31', fx: 'snow', msg: '年の瀬ですね。大掃除や片づけも無理のないペースで進めましょう。' },
 ];
 
 /** 当日が属する特別な日期間を返す（該当なしは null）。単日項目は期間より先に評価する */
@@ -139,11 +139,6 @@ function dashEventPeriod(now = new Date()) {
 /** 特別な日の労いメッセージ。該当なしは null */
 function dashEventMessage(now = new Date()) {
   return dashEventPeriod(now)?.msg || null;
-}
-
-/** プレビューセレクトが選んだキー（期間 key）から労いメッセージを返す */
-function dashEventMessageByKey(key) {
-  return DASH_EVENT_PERIODS.find((p) => p.key === key)?.msg || null;
 }
 
 /** 労いメッセージ枠の軽量粒子アニメーションテーマ (CSS keyframes のみ・Canvas 不使用) */
@@ -181,32 +176,14 @@ function mulberry32(a) {
   };
 }
 
-/** 開発・QA 用プレビュー設定（労いカードの粒子アニメーションと労いメッセージを確認する。運用では使わない） */
-const fxDevPreview = { fx: null, date: null, time: null, slot: null, week: null, season: null, evt: null, noEvent: null, message: null };
-
-const FX_DEV_THEME_LABELS = {
-  auto: '自動 (日時)', sakura: '桜', rain: '梅雨', sun: '陽光', sunhat: '日傘', ocean: '海',
-  leaves: '紅葉', snow: '雪', santa: 'サンタ', halloween: 'ハロウィン', newyear: 'お正月',
-  tanabata: '七夕', confetti: '紙吹雪', star: '夜の星',
-};
-
-/** 疑似日時を JST の Date として返す。日付未設定は null */
-function fxDevNow() {
-  if (!fxDevPreview.date) return null;
-  const t = fxDevPreview.time || '12:00';
-  const d = new Date(`${fxDevPreview.date}T${t}:00+09:00`);
-  return Number.isNaN(d.getTime()) ? null : d;
-}
-
 /** 粒子の落下・上昇距離を労いカードの高さに合わせて --fx-drop に設定する */
 function setDashFxDrop(layer) {
   const h = layer.offsetHeight;
   if (h > 0) layer.style.setProperty('--fx-drop', `${Math.round(h + 26)}px`);
 }
 
-/** 時刻・季節・特別な日（期間ウィンドウ）からアニメーションテーマを選ぶ (開発用 fxOverride があれば優先) */
-function dashFxTheme(now = new Date(), fxOverride = null) {
-  if (fxOverride) return fxOverride;
+/** 時刻・季節・特別な日（期間ウィンドウ）からアニメーションテーマを選ぶ */
+function dashFxTheme(now = new Date()) {
   const special = DASH_FX_SPECIAL[dashJstKey(now)] || null;
   if (special) return special;
   const period = dashEventPeriod(now);
@@ -221,10 +198,10 @@ function dashFxTheme(now = new Date(), fxOverride = null) {
  *  瞬き系（陽光・日傘・海・お正月・夜の星）は枠全体に広がるよう、粒子 i（0〜9）ごとに inline の top を
  *  4% + i*7% + 0〜5%（＝4〜72%）で振る。帯分かれなので必ず枠全体へ広がり、下半分にも粒子が出る。
  *  4〜72% は絵文字の高さ（最大26px）と keyframes の translateY(10px) を引いた安全域で、粒子は枠の内側に収まる。 */
-function renderDashFx(now = new Date(), fxOverride = null) {
+function renderDashFx(now = new Date()) {
   const layer = document.getElementById('dash-fx-layer');
   if (!layer) return;
-  const theme = dashFxTheme(now, fxOverride);
+  const theme = dashFxTheme(now);
   const def = DASH_FX[theme] || DASH_FX.star;
   const rnd = mulberry32(Math.floor(now.getTime() / 86400000) + 1);
   layer.className = `dash-fx-layer fx-${def.motion}`;
@@ -252,31 +229,28 @@ function renderDashFx(now = new Date(), fxOverride = null) {
  * - イベント期間中は「イベント文＋副文」の2文構成にして冗長さを防ぐ
  *   （朝・夕・夜は時刻帯の労いを、それ以外は曜日（または季節）の労いを添える）
  * - 通常日は「時刻帯文＋副文」の2文構成（週末・休日は曜日文、平日は季節文）
- * - プレビュー面板で曜日を明示した時は曜日文を優先する（QA で曜日7文を個別確認するため）
  * @param {object} p
  * @param {'MORNING'|'NOON'|'AFTERNOON'|'EVENING'|'NIGHT'} p.slot
  * @param {'SPRING'|'RAIN'|'EARLY_SUMMER'|'SUMMER'|'AUTUMN'|'WINTER'} p.season
  * @param {number} p.wd 曜日 (0=日曜〜6=土曜)
  * @param {string|null} p.eventMsg 特別な日の労い文（該当なしは null）
- * @param {number|null} [p.weekOverride] 面板で明示された曜日（自動は null）
  * @returns {string}
  */
-function buildDashEncouragementMessage({ slot, season, wd, eventMsg, weekOverride = null }) {
+function buildDashEncouragementMessage({ slot, season, wd, eventMsg }) {
   const timeMsg = DASH_TIME_MESSAGES[slot] ?? '';
   const seasonMsg = DASH_SEASON_MESSAGES[season] ?? '';
   const weekMsg = DASH_WEEK_MESSAGES[wd] ?? '';
-  const hasWeekOverride = weekOverride !== null && weekOverride !== undefined;
 
   if (eventMsg) {
     // 朝・夕・夜は時間帯の労いを添え、それ以外は曜日（または季節）の労いを添える
-    const useTimeMsg = !hasWeekOverride && (slot === 'MORNING' || slot === 'EVENING' || slot === 'NIGHT');
+    const useTimeMsg = slot === 'MORNING' || slot === 'EVENING' || slot === 'NIGHT';
     const secondaryMsg = useTimeMsg ? timeMsg : (weekMsg || seasonMsg);
     return [eventMsg, secondaryMsg].filter(Boolean).join(' ');
   }
 
   // 通常日は時刻帯文を軸に、週末・休日は曜日文、平日は季節文を副える
   const isWeekend = wd === 0 || wd === 6;
-  const secondaryMsg = (hasWeekOverride || isWeekend) ? (weekMsg || seasonMsg) : (seasonMsg || weekMsg);
+  const secondaryMsg = isWeekend ? (weekMsg || seasonMsg) : (seasonMsg || weekMsg);
   return [timeMsg, secondaryMsg].filter(Boolean).join(' ');
 }
 
@@ -288,10 +262,7 @@ function renderDashGreeting(now = new Date()) {
   const nameEl = document.getElementById('dash-user-name');
   if (!nameEl) return;
 
-  const sim = fxDevNow() || now;
-  const auto = dashTimeAndSeason(sim);
-  const slot = fxDevPreview.slot || auto.slot;
-  const season = fxDevPreview.season || auto.season;
+  const { slot, season } = dashTimeAndSeason(now);
   const cu = state.currentUser;
   const name = cu?.name ? String(cu.name) : '先生';
   nameEl.textContent = `${name} 先生`;
@@ -302,18 +273,15 @@ function renderDashGreeting(now = new Date()) {
   }
 
   // 時刻帯・曜日・季節（特別な日は期間ウィンドウの文を優先）を組み合わせた労いのメッセージ
-  const wd = fxDevPreview.week ?? dashWeekday(sim);
-  // 季節セレクトで季節を明示した時は特別な日の文を抑え、季節文を確実に表示する
-  const evt = (fxDevPreview.season || fxDevPreview.noEvent) ? null
-    : (fxDevPreview.evt ? dashEventMessageByKey(fxDevPreview.evt) : dashEventMessage(sim));
+  const wd = dashWeekday(now);
+  const evt = dashEventMessage(now);
   const msgEl = document.getElementById('dash-warm-message');
   if (msgEl) {
-    msgEl.textContent = fxDevPreview.message
-      || buildDashEncouragementMessage({ slot, season, wd, eventMsg: evt, weekOverride: fxDevPreview.week });
+    msgEl.textContent = buildDashEncouragementMessage({ slot, season, wd, eventMsg: evt });
   }
 
   // 労いメッセージ枠の軽量粒子アニメーション (時刻・季節・特別な日でテーマ切替)
-  renderDashFx(sim, fxDevPreview.fx);
+  renderDashFx(now);
 }
 
 
@@ -620,100 +588,6 @@ export function initDashboardModule() {
 
     </div>
 
-    <!-- 開発・QA 用プレビューパネル（労いカードの粒子アニメーションと教員への労いメッセージを確認するバー。運用では使わない） -->
-    <div id="dash-fx-dev-panel" class="card card--framed p-3 mt-4 flex flex-col gap-2">
-      <div class="flex flex-wrap items-center gap-2">
-        <button type="button" id="dash-fx-dev-toggle" class="btn-secondary py-1 px-2.5 text-xs flex items-baseline gap-1.5" aria-expanded="true" aria-controls="dash-fx-dev-body" title="開発用プレビューパネルを開閉する">
-          <i data-lucide="wand-2" class="w-3.5 h-3.5 shrink-0"></i> <span class="pt-0.5">労いプレビュー</span>
-        </button>
-        <label class="text-[10px] text-muted" for="fxp-theme">アニメーション</label>
-        <select id="fxp-theme" class="input-field py-1 px-2 text-xs" title="労いカードの粒子アニメーションのテーマ">
-          <option value="auto">自動 (日時)</option>
-          <option value="sakura">桜</option>
-          <option value="rain">梅雨</option>
-          <option value="sun">陽光</option>
-          <option value="sunhat">日傘</option>
-          <option value="ocean">海</option>
-          <option value="leaves">紅葉</option>
-          <option value="snow">雪</option>
-          <option value="santa">サンタ</option>
-          <option value="halloween">ハロウィン</option>
-          <option value="newyear">お正月</option>
-          <option value="tanabata">七夕</option>
-          <option value="confetti">紙吹雪</option>
-          <option value="star">夜の星</option>
-        </select>
-        <button type="button" id="fxp-prev" class="btn-secondary py-1 px-2 text-xs flex items-baseline gap-1" title="前のテーマへ切り替える">
-          <i data-lucide="chevron-left" class="w-3.5 h-3.5 shrink-0"></i> <span class="pt-0.5">前</span>
-        </button>
-        <button type="button" id="fxp-next" class="btn-secondary py-1 px-2 text-xs flex items-baseline gap-1" title="次のテーマへ切り替える">
-          <i data-lucide="chevron-right" class="w-3.5 h-3.5 shrink-0"></i> <span class="pt-0.5">次</span>
-        </button>
-        <span class="fxp-note ml-auto">アニメーションと教員への労いメッセージを確認する開発・QA 用パネル（運用では使わない）</span>
-      </div>
-      <div id="dash-fx-dev-body" class="flex flex-wrap items-end gap-2.5">
-        <div class="flex flex-col gap-1">
-          <label class="text-[10px] text-muted" for="fxp-date">疑似日付</label>
-          <input type="date" id="fxp-date" class="input-field py-1 px-2 text-xs w-28" title="労いメッセージと季節アニメーションの疑似日付 (JST)">
-        </div>
-        <div class="flex flex-col gap-1">
-          <label class="text-[10px] text-muted" for="fxp-time">疑似時刻</label>
-          <input type="time" id="fxp-time" class="input-field py-1 px-2 text-xs w-24" title="労いメッセージの疑似時刻 (JST)">
-        </div>
-        <div class="flex flex-col gap-1">
-          <label class="text-[10px] text-muted" for="fxp-slot">時刻帯</label>
-          <select id="fxp-slot" class="input-field py-1 px-2 text-xs" title="労いメッセージの時刻帯">
-            <option value="">自動</option>
-            <option value="MORNING">朝</option>
-            <option value="NOON">昼</option>
-            <option value="AFTERNOON">午後</option>
-            <option value="EVENING">夕方</option>
-            <option value="NIGHT">深夜</option>
-          </select>
-        </div>
-        <div class="flex flex-col gap-1">
-          <label class="text-[10px] text-muted" for="fxp-week">曜日</label>
-          <select id="fxp-week" class="input-field py-1 px-2 text-xs" title="労いメッセージの曜日">
-            <option value="">自動</option>
-            <option value="0">日曜</option>
-            <option value="1">月曜</option>
-            <option value="2">火曜</option>
-            <option value="3">水曜</option>
-            <option value="4">木曜</option>
-            <option value="5">金曜</option>
-            <option value="6">土曜</option>
-          </select>
-        </div>
-        <div class="flex flex-col gap-1">
-          <label class="text-[10px] text-muted" for="fxp-season">季節</label>
-          <select id="fxp-season" class="input-field py-1 px-2 text-xs" title="労いメッセージの季節">
-            <option value="">自動</option>
-            <option value="SPRING">春</option>
-            <option value="RAIN">梅雨</option>
-            <option value="EARLY_SUMMER">初夏</option>
-            <option value="SUMMER">夏</option>
-            <option value="AUTUMN">秋</option>
-            <option value="WINTER">冬</option>
-          </select>
-        </div>
-        <div class="flex flex-col gap-1">
-          <label class="text-[10px] text-muted" for="fxp-event">特別な日</label>
-          <select id="fxp-event" class="input-field py-1 px-2 text-xs" title="特別な日の労いメッセージ（期間ウィンドウ）">
-            <option value="">自動 (日付)</option>
-            <option value="none">なし (季節文)</option>
-          </select>
-        </div>
-        <div id="fxp-swatches" class="flex flex-wrap items-center gap-1.5 text-base leading-none" title="全テーマの粒子（静的表示）"></div>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <label class="text-[10px] text-muted" for="fxp-message">全メッセージ</label>
-        <select id="fxp-message" class="input-field py-1 px-2 text-xs" title="労いメッセージ文を選んで表示する">
-          <option value="">メッセージを選ぶ</option>
-        </select>
-        <button type="button" id="fxp-reset" class="btn-secondary py-1 px-2.5 text-xs flex items-baseline gap-1.5" title="実日時と自動テーマへ復帰する">
-          <i data-lucide="rotate-ccw" class="w-3.5 h-3.5 shrink-0"></i> <span class="pt-0.5">復帰</span>
-        </button>
-      </div>
     </div>
 
   `;
@@ -722,7 +596,7 @@ export function initDashboardModule() {
 
   bindDashboardEvents();
 
-  bindDashFxDevPanel();
+  bindDashFxLayer();
 
   bindNewsShareForm();
 
@@ -796,163 +670,9 @@ function bindDashboardEvents() {
 }
 
 /**
- * 開発・QA 用プレビューパネル (#dash-fx-dev-panel) のバインディング。
- * 労いカードの粒子アニメーションと教員への労いメッセージをダッシュボード最下部で確認する（運用では使わない）。
- * 疑似日時・時刻帯・曜日・季節・特別な日は労いカードの表示ロジックだけに影響し、実 API 呼び出しは変更しない。
+ * 労いカードの高さを計測して粒子の落下・上昇距離 (--fx-drop) を更新する
  */
-function bindDashFxDevPanel() {
-  const themeSel = document.getElementById('fxp-theme');
-  const slotSel = document.getElementById('fxp-slot');
-  const weekSel = document.getElementById('fxp-week');
-  const seasonSel = document.getElementById('fxp-season');
-  const evtSel = document.getElementById('fxp-event');
-  const msgSel = document.getElementById('fxp-message');
-  const dateInput = document.getElementById('fxp-date');
-  const timeInput = document.getElementById('fxp-time');
-  const themeKeys = ['auto', ...Object.keys(DASH_FX)];
-
-  const apply = () => {
-    renderDashGreeting();
-    refreshLucideIcons();
-  };
-
-  // 全テーマの粒子を静的スウォッチで並べる (prefers-reduced-motion では粒子レイヤーが消えるため、ここでテーマを確認する)
-  const swatches = document.getElementById('fxp-swatches');
-  if (swatches) {
-    swatches.innerHTML = Object.entries(DASH_FX)
-      .map(([key, def]) => `<span title="${key} : ${FX_DEV_THEME_LABELS[key] || key}">${def.emojis[0]}</span>`)
-      .join('');
-  }
-
-  // 特別な日セレクトは期間ウィンドウ表から生成する（労いカードの表示ロジックと单一来源。運用では使わない）
-  if (evtSel) {
-    evtSel.innerHTML = '<option value="">自動 (日付)</option><option value="none">なし (季節文)</option>'
-      + DASH_EVENT_PERIODS.map((p) => `<option value="${escapeHTML(p.key)}">${escapeHTML(p.label)}</option>`).join('');
-  }
-
-  // 労いメッセージ文を一覧から直接選べる (時刻帯・曜日・季節・特別な日の全メッセージ)
-  if (msgSel) {
-    const groups = [
-      ['時刻帯', Object.entries(DASH_TIME_MESSAGES)],
-      ['曜日', Object.entries(DASH_WEEK_MESSAGES)],
-      ['季節', Object.entries(DASH_SEASON_MESSAGES)],
-      ['特別な日', DASH_EVENT_PERIODS.map((p) => [p.key, p.msg])],
-    ];
-    let html = '<option value="">メッセージを選ぶ</option>';
-    for (const [glabel, table] of groups) {
-      html += `<optgroup label="${glabel}">`;
-      for (const [key, text] of table) {
-        html += `<option value="${escapeHTML(text)}">${glabel} ${escapeHTML(String(key))}: ${escapeHTML(text.slice(0, 14))}…</option>`;
-      }
-      html += '</optgroup>';
-    }
-    msgSel.innerHTML = html;
-  }
-
-  themeSel?.addEventListener('change', () => {
-    fxDevPreview.fx = themeSel.value === 'auto' ? null : themeSel.value;
-    apply();
-  });
-
-  const cycleTheme = (dir) => {
-    const idx = (themeKeys.indexOf(themeSel ? themeSel.value : 'auto') + dir + themeKeys.length) % themeKeys.length;
-    if (themeSel) themeSel.value = themeKeys[idx];
-    fxDevPreview.fx = themeKeys[idx] === 'auto' ? null : themeKeys[idx];
-    apply();
-  };
-  document.getElementById('fxp-prev')?.addEventListener('click', () => cycleTheme(-1));
-  document.getElementById('fxp-next')?.addEventListener('click', () => cycleTheme(1));
-
-  dateInput?.addEventListener('change', () => {
-    fxDevPreview.date = dateInput.value || null;
-    fxDevPreview.evt = null;
-    fxDevPreview.noEvent = null;
-    fxDevPreview.message = null;
-    if (evtSel) evtSel.value = '';
-    if (msgSel) msgSel.value = '';
-    apply();
-  });
-
-  timeInput?.addEventListener('change', () => {
-    fxDevPreview.time = timeInput.value || null;
-    fxDevPreview.message = null;
-    if (msgSel) msgSel.value = '';
-    apply();
-  });
-
-  slotSel?.addEventListener('change', () => {
-    fxDevPreview.slot = slotSel.value || null;
-    fxDevPreview.message = null;
-    if (msgSel) msgSel.value = '';
-    apply();
-  });
-
-  weekSel?.addEventListener('change', () => {
-    fxDevPreview.week = weekSel.value === '' ? null : Number(weekSel.value);
-    fxDevPreview.message = null;
-    if (msgSel) msgSel.value = '';
-    apply();
-  });
-
-  seasonSel?.addEventListener('change', () => {
-    fxDevPreview.season = seasonSel.value || null;
-    fxDevPreview.evt = null;
-    fxDevPreview.noEvent = null;
-    fxDevPreview.message = null;
-    if (evtSel) evtSel.value = '';
-    if (msgSel) msgSel.value = '';
-    apply();
-  });
-
-  evtSel?.addEventListener('change', () => {
-    fxDevPreview.evt = evtSel.value && evtSel.value !== 'none' ? evtSel.value : null;
-    fxDevPreview.noEvent = evtSel.value === 'none' ? true : null;
-    fxDevPreview.season = null;
-    fxDevPreview.message = null;
-    if (seasonSel) seasonSel.value = '';
-    if (msgSel) msgSel.value = '';
-    apply();
-  });
-
-  msgSel?.addEventListener('change', () => {
-    fxDevPreview.message = msgSel.value || null;
-    apply();
-  });
-
-  // 復帰 (実日時・自動テーマへ戻す)
-  document.getElementById('fxp-reset')?.addEventListener('click', () => {
-    fxDevPreview.fx = null;
-    fxDevPreview.date = null;
-    fxDevPreview.time = null;
-    fxDevPreview.slot = null;
-    fxDevPreview.week = null;
-    fxDevPreview.season = null;
-    fxDevPreview.evt = null;
-    fxDevPreview.noEvent = null;
-    fxDevPreview.message = null;
-    if (themeSel) themeSel.value = 'auto';
-    if (slotSel) slotSel.value = '';
-    if (weekSel) weekSel.value = '';
-    if (seasonSel) seasonSel.value = '';
-    if (evtSel) evtSel.value = '';
-    if (msgSel) msgSel.value = '';
-    if (dateInput) dateInput.value = '';
-    if (timeInput) timeInput.value = '';
-    apply();
-    showToast('労いプレビューを実日時に復帰しました', 'info');
-  });
-
-  // 開閉 (折りたたまれるとコントロールバーだけが残る)
-  const toggle = document.getElementById('dash-fx-dev-toggle');
-  const body = document.getElementById('dash-fx-dev-body');
-  toggle?.addEventListener('click', () => {
-    const expanded = toggle.getAttribute('aria-expanded') !== 'true';
-    toggle.setAttribute('aria-expanded', String(expanded));
-    if (body) body.classList.toggle('hidden', !expanded);
-    refreshLucideIcons();
-  });
-
-  // 労いカードの高さを計測して粒子の落下・上昇距離 (--fx-drop) を更新する
+function bindDashFxLayer() {
   const fxLayer = document.getElementById('dash-fx-layer');
   if (fxLayer) {
     setDashFxDrop(fxLayer);
@@ -961,8 +681,6 @@ function bindDashFxDevPanel() {
     }
   }
 }
-
-
 
 /** JST の本日キー (YYYY-MM-DD) */
 function dashTodayKey() {

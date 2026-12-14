@@ -986,7 +986,7 @@ function tabsHtml() {
       <button type="button" id="mail-tab-${f}" data-mail-folder="${f}" role="tab"
               aria-selected="${folder === f}" aria-controls="mail-box-area"
               class="mail-tab-btn flex-1 min-w-0 justify-center px-3 py-2 text-xs font-bold flex items-center gap-1.5${i > 0 ? ' border-l border-main' : ''}">
-        <i data-lucide="${FOLDER_META[f].icon}" class="w-3.5 h-3.5"></i> ${FOLDER_META[f].label} <span class="text-[10px] text-muted font-normal">全</span> <span class="text-[10px] text-muted font-normal" id="mail-${f}-count">${count}件</span>
+        <i data-lucide="${FOLDER_META[f].icon}" class="w-3.5 h-3.5"></i> ${FOLDER_META[f].label} <span class="text-[10px] text-soft font-normal">全</span> <span class="text-[10px] text-soft font-normal" id="mail-${f}-count">${count}件</span>
       </button>`;
   }).join('');
 
@@ -2017,35 +2017,22 @@ export async function loadMailData() {
 }
 
 /** メールタブの描画。
- *  初期画面は常に通常のメール画面（ボックス＝一覧・閲覧）で、接続設定は #modal-container の
- *  メール設定モーダル内に置く。未設定でも自動で設定画面へ切り替わらず、通常画面の案内から
- *  「メール設定…」を開く導線だけを出す。 */
+ *  画面は常に通常のメール画面（アカウントタブ＋4フォルダタブ＋一覧・閲覧）で、接続設定は #modal-container の
+ *  メール設定モーダル内に置く。未設定でも案内カードは出さず、アカウントタブの「+」とヘッダーの
+ *  「メール設定」ボタンからモーダルで接続設定を追加する。 */
 function renderMailView() {
   const root = document.getElementById(VIEW_ID);
   if (!root) return;
 
   const configured = accounts.some((a) => !a.needs_setup);
-  const parts = [headerHtml()];
 
-  if (configured) {
-    parts.push(boxHtml());
-  } else {
-    // 未設定: 通常画面の案内 (設定モーダルへ開くボタンだけを出す。入力フォームはビュー内に置かない)
-    parts.push(unconfiguredHtml());
-  }
-
-  root.innerHTML = parts.join('');
+  root.innerHTML = headerHtml() + boxHtml();
   refreshLucideIcons();
   updateMailUnreadBadge();
   updateTabCounts();
   // 新規作成・メール設定のモーダルは #modal-container 側で保持する（タブビュー内に置くと fixed が包含ボックスに制限される）
   if (configured) mountComposeModal();
   else unmountComposeModal();
-  // 未設定（アカウント全削除済み）ならメール設定モーダルは開けないため撤去する
-  if (!configured) {
-    if (settingsOpen) closeSettingsModal();
-    else document.getElementById('mail-settings-modal')?.remove();
-  }
   // 一覧のスクロールで過去分をAppendする（表示位置はそのまま復元する）
   if (configured) {
     bindInfiniteScroll();
@@ -2057,25 +2044,6 @@ function renderMailView() {
       loadLazyBody(sel);
     }
   }
-}
-
-/** 未設定時の通常画面案内 (接続設定モーダルへの導線だけ。自動では設定画面へ切り替えない) */
-function unconfiguredHtml() {
-  return `
-    <div class="card p-3">
-      <div class="flex items-center gap-3">
-        <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent-soft">
-          <i data-lucide="mail" class="w-5 h-5 text-accent-strong"></i>
-        </div>
-        <div class="flex-1 min-w-0">
-          <h3 class="text-sm font-bold text-main">メール接続が設定されていません</h3>
-          <p class="text-[11px] text-muted mt-0.5">「メール設定…」で IMAP / SMTP の接続設定を追加すると、受信箱・送信ボックス・下書き・ごみ箱を利用できます。</p>
-        </div>
-        <button type="button" id="mail-btn-open-settings" class="btn-secondary py-2 px-3 text-xs shrink-0 flex items-center gap-1.5">
-          <i data-lucide="settings" class="w-4 h-4"></i>メール設定…
-        </button>
-      </div>
-    </div>`;
 }
 
 /** メールを選ぶ (左一覧 -> 右本文、受信ボックスの未読は既読記録する) */
@@ -2314,8 +2282,8 @@ export function initMailModule() {
 
     if (btn.id === 'mail-btn-refresh') {
       await performFolderSync();
-    } else if (btn.id === 'mail-btn-settings' || btn.id === 'mail-btn-open-settings') {
-      // メール設定モーダルを開く (未設定の案内カードからの導線も同じ開き口にする)
+    } else if (btn.id === 'mail-btn-settings') {
+      // メール設定モーダルを開く (未設定でもこのボタンとアカウントタブの「+」から追加する)
       openSettingsModal();
     } else if (btn.id === 'mail-btn-add-account') {
       openSettingsModal(null); // 「+」タブは新規アカウント追加

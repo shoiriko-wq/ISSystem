@@ -39,13 +39,14 @@
   outline-offset: 2px;
 }
 
-/* カード一覧行は高 60px・幅 100%（ヘッダーのタイトルバーと同一幅）。左帯 4px で起案者を色分けする:
+/* カード一覧行は高 72px・幅 100%（ヘッダーのタイトルバーと同一幅）。左帯 4px で起案者を色分けする:
    自分の起案 = info 青の帯＋info-soft の淡色背景、他人の起案 = border-main の中立帯（禁则2 の「枠は全カード同一」は
    枠線（2px 実線）と角丸（0.75rem）が同一であることを指す。左帯は塗り分け（第5条）で枠の太さを変えない）。
    行内は 2 段（上段: 種別バッヂ→タイトル→状態バッヂ、下段: 起案者・回答数・期限）で縦揃え（第3条）。
-   下段の列幅は全カードで共通（起案者 92px・回答数 48px・期限 66px）＝同じ x 位置に揃う */
+   2026-12-13 の可読性拡大でタイトル 16px・下段 12px に変更したため、行高を 60px→72px・
+   下段の列幅を 92/48/66px→104/56/78px に広げた（全カード共通＝同じ x 位置に揃う） */
 #cards-list > [role="button"] {
-  height: 60px;
+  height: 72px;
   width: 100%;
   margin-inline: auto;
   padding: 0.4rem 0.7rem 0.4rem 0.55rem;
@@ -63,9 +64,9 @@
 #cards-list [role="button"][data-own="0"] {
   border-left-color: var(--border-main);
 }
-#cards-list .card-meta-creator { width: 92px; }
-#cards-list .card-meta-count { width: 48px; text-align: right; }
-#cards-list .card-meta-due { width: 66px; text-align: right; }
+#cards-list .card-meta-creator { width: 104px; }
+#cards-list .card-meta-count { width: 56px; text-align: right; }
+#cards-list .card-meta-due { width: 78px; text-align: right; }
 
 /* カード行の枠色は Tailwind の `.border`（`.border` と同一 specificity のユーティリティ）より後読みで勝つため、
    id と2クラス分の specificity で決める。自分の起案行=info 青、他人の起案行=border-main 中立 */
@@ -577,7 +578,7 @@
 }
 
 /* ===== 職員掲示板ヘッダーのコントロール統一 =====
-   検索ボックス・検索ボックス右の全日未読ボタン・日付ナビ（‹ 日付 ›）・キー操作・新規投稿を
+   検索ボックス・検索ボックス右の全日未読ボタン・日付ナビ（‹ 日付 ›）・キー操作・新規投稿・Webhook設定を
    2.4rem 高・1.02rem 文字に揃え、ヘッダー内で見た目の大きさがばらつかないようにする。
    （ツールバーの「本日」ボタンは撤廃済み＝本日へは年月選択メニューの「本日へ」と T キー） */
 #view-bulletin #bulletin-search-input {
@@ -618,7 +619,8 @@
 }
 
 #view-bulletin #bulletin-btn-unread,
-#view-bulletin #bulletin-btn-create {
+#view-bulletin #bulletin-btn-create,
+#view-bulletin #bulletin-btn-webhook {
   height: 2.4rem;
   padding: 0 0.8rem;
   font-size: 1.02rem;
@@ -658,10 +660,12 @@
 }
 
 /* ===== メールヘッダーのコントロール統一（職員掲示板・施設物品予約と同じ 2.4rem 高・0.875rem 文字） =====
-   メール設定ボタンはアイコンのみ（ラベルなし）で 2.4rem 正方形。接続テストはメール設定メニューの中にある
-   （ヘッダーに接続テストボタンは無い。ヘッダーの状態バッヂは「接続確認済み」「接続失敗」だけ出す） */
+   メール設定・再読み込み・IMAPデータ消去（broom）はアイコンのみ（ラベルなし）で 2.4rem 正方形。
+   接続テストはメール設定メニューの中にある（ヘッダーに接続テストボタンは無い。ヘッダーの状態バッヂは
+   「接続確認済み」「接続失敗」だけ出す） */
 #view-mail #mail-btn-settings,
-#view-mail #mail-btn-refresh {
+#view-mail #mail-btn-refresh,
+#view-mail #mail-imap-clear-btn {
   width: 2.4rem;
   height: 2.4rem;
   padding: 0;
@@ -1541,6 +1545,64 @@ span.dash-news-body { display: block; }
   color: var(--text-danger-strong);
 }
 
+/* ===== 承認カード固定バナー（v3.2.2追加25・2026-12-13: チャット画面のヘッダー直下に置く静的バナー）。
+   card_id を持つ専用部屋だけ表示（chat.module.js の renderCardBanner が hidden を付け外し）。
+   ※ .card--framed を付けない＝readability.css 第10節のホバー浮き上がり・リングが静的バナーで誤発火しない。
+   ※ flex-shrink:0 でメッセージ一覧（flex-1）→ composer の縦積み構造を変えない（行の高さは不変）。
+   配色はヘッダー（bg-surface-strong）と messages 面（bg-inset）の間に挟まる帯として
+   bg-surface＋text-main/text-soft/text-muted の実測済み組み合わせ（コントラスト規約遵守）。 */
+.chat-card-banner {
+  flex-shrink: 0;
+  padding: 0.4rem 0.75rem;
+  background-color: var(--bg-surface);
+  border-bottom: var(--border-width) solid var(--border-divider);
+}
+/* 1行目（種別バッヂ→タイトル→状態バッヂ→回答数→展開トグル） */
+.chat-card-banner-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.chat-card-banner-title {
+  font-size: 1rem;
+  line-height: 1.4;
+}
+.chat-card-banner-count {
+  font-size: calc(12px * var(--size-scale, 1));
+  line-height: 1.3;
+  white-space: nowrap;
+}
+/* 展開トグル・「カードの詳細を開く」ボタン（btn-secondary 共用＋小さめのパディング） */
+.chat-card-banner-toggle,
+.chat-card-banner-open {
+  font-size: calc(12px * var(--size-scale, 1));
+  line-height: 1.3;
+  white-space: nowrap;
+}
+/* 2行目（展開時だけ表示）。本文と未回答数＋詳細ボタン */
+.chat-card-banner-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-top: 0.35rem;
+  padding-top: 0.35rem;
+  border-top: 1px dashed var(--border-divider);
+}
+.chat-card-banner-body {
+  margin: 0;
+  font-size: calc(13px * var(--size-scale, 1));
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 7.5rem;
+  overflow-y: auto;
+}
+.chat-card-banner-unans {
+  font-size: calc(12px * var(--size-scale, 1));
+  line-height: 1.3;
+}
+
 /* ===== チャット composer（v3.2.2追加12・2026-12-05: 📎 → 入力欄 → 送信 を1行に並べ、composer の上下余白を
    詰めて履歴エリアの縦幅を最大化する。v3.2.2追加15・2026-12-06: 入力欄の初期高さは2行（min-height 84px 锚）
    ＝クリック・ティックしやすい。上下の独立ボタン行と常時表示のヒント行は置かない（UI十条8b・UI十条9）。
@@ -1908,43 +1970,35 @@ span.dash-news-body { display: block; }
   border-width: 1.25px;
 }
 
-/* 表示モードタブ（カレンダー／1日一覧）：活性タブは accent-soft＋面色 text-main（全テーマで 4.5:1 を満たす
-   実測値。实心 accent + 面上色は light-teal で 3.74:1 になり WCAG AA 落ち）＋下2pxの アクセント下線。
-   非活性タブは面上色 + text-soft、ホバーで面色。tablist 内で ←→ キー移動（focus を活性タブへ復元） */
-.sched-mode-btn {
-  min-height: 2.3rem;
-  /* 左区切り線は Tailwind の border-l border-main（タブ側が保持）。ここで幅を変えると conflict する */
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-/* 上部タブバーは内容幅（全幅の白い帯にしない）：2タブが左に固まり、右へ空虚な帯が伸びる崩れを回避 */
+/* 表示モードタブ（カレンダー／1日一覧）は calendar-frame の外側（直上）の folder-tabs コンポーネントで装飾する
+   （上角のみ丸め・活性タブはせり出して下の枠の天端の線に座り融合・はみ出し時のみ chevron が出る横スクロール。
+   chevron は prev=左／next=右の split 配置）。高さはコンポーネント管理: 非活性 2rem／活性 2.3rem —
+   test-schedule-month-nav が活性タブの computed min-height ≥36px を実測するため
+   2.3rem(36.8px) の基準を維持すること。配色は bg-surface+text-soft／bg-card+text-main
+   （カード本文と同じ実測済み組み合わせ）。tablist 内の ←→ キー移動（focus を活性タブへ
+   復元）は schedule.module.js の bindHeaderEvents が担う（id は変えない） */
+/* 帯は内容幅（full-width にしない）：2タブが左に固まり、枠の左端と揃う（帯・枠ともコンテナ左端开始） */
 #view-schedule #sched-mode-tabs {
   width: fit-content;
   flex-shrink: 0;
 }
-/* 2タブは等幅（9rem）＋ラベル中央寄せ：「1日一覧」がホバー/活性で左右に動かない。
-   markup の w-auto は specificity が低く、この id+class ルールが勝つ */
+/* 継ぎ目（考査面板と同じ仕組み・folder-tabs 注释継ぎ目1〜4）: 枠（.card・2px --border-color）の
+   天端の線が帯下端の 2px（list の padding-bottom）へ巻き込まれる。活性タブは margin-bottom:-2px の
+   せり出し＋--bg-card の下辺枠で自分の幅の線を開き（枠背景 --bg-card と同色→継ぎ目なし）、
+   非活性タブは線の上に座る。帯の z-index:1 が活性タブのせり出しを枠より前に描く。
+   枠の上2隅は .card の border-radius:0.75rem の円弧（帯は fit-content で左側のみ覆い、
+   右側の円弧と線は素直に見える） */
+#view-schedule #sched-mode-tabs + #sched-calendar-frame {
+  margin-top: -2px;
+}
+/* 2タブは等幅（9rem）：「1日一覧」がホバー/活性で左右に動かない。
+   ラベル中央寄せと nowrap は .folder-tabs__btn コンポーネントが持つため、ここで幅だけ固定する */
 #view-schedule #sched-mode-tabs .sched-mode-btn {
   width: 9rem;
   min-width: 9rem;
-  flex-shrink: 0;
-  justify-content: center;
-  white-space: nowrap;
 }
-.sched-mode-btn:hover {
-  background-color: var(--bg-surface-strong);
-}
-.sched-mode-btn[aria-selected="true"] {
-  background-color: var(--accent-soft);
-  color: var(--text-main);
-  font-weight: 700;
-  box-shadow: inset 0 -2px 0 var(--accent-primary);
-}
-.sched-mode-btn[aria-selected="true"]:hover {
-  background-color: var(--accent-soft);
-  color: var(--text-main);
-}
-/* タイトルバーのトグル・タブ・常設リセットは focus-visible で外枠（键盘操作が見える） */
-.sched-mode-btn:focus-visible,
+/* タイトルバーのトグルと常設リセットは focus-visible で外枠（键盘操作が見える）。
+   タブの focus 枠は folder-tabs コンポーネントの .folder-tabs__btn:focus-visible が描く */
 #view-schedule #sched-cat-toggle:focus-visible,
 #view-schedule #sched-select-all:focus-visible {
   outline: 2px solid var(--accent-primary);
@@ -2108,19 +2162,178 @@ span.dash-news-body { display: block; }
   50%      { opacity: 0.9; transform: scale(1.12) translateY(10px); }
 }
 
-/* 動きが苦手なユーザーへの配慮: 粒子レイヤーは隠す。テーマは開発・QA 用プレビューパネルの静的スウォッチで確認する */
+/* 動きが苦手なユーザーへの配慮: 粒子レイヤーは隠す */
 @media (prefers-reduced-motion: reduce) {
   .dash-fx-layer { display: none; }
 }
 
-/* 開発・QA 用プレビューパネル（労いカードのアニメーションと教員への労いメッセージを全ユーザーのダッシュボード最下部で確認する） */
-#dash-fx-dev-panel {
-  background-color: var(--bg-card);
-  border-color: var(--border-divider);
+/* --------------------------------------------------------------------------
+   フォルダ見出しタブ（folder-tabs コンポーネント）
+   上角のみ丸めたタブ。活性タブは非活性タブよりせり出して背が高く、下端は下の内容面
+   （面板／表示部）の天端の線に座り、活性タブだけ線を開けて継ぎ目なく融合する。
+   1行横スクロールで、はみ出した時だけ左右の chevron ボタンが現れる。
+   ----------------------------------------------------------------------------
+   * 状態は [aria-selected="true"]（互換のために .active も受ける）で駆動。配色は意味トークンのみ:
+     非活性 = bg-surface + text-soft、活性 = bg-card + text-main。いずれも両テーマで
+     4.5:1 を満たす実測済みの組み合わせ（カード本文・面上文字と同じ組み合わせ）。
+   * タブに Tailwind の bg-* ユーティリティを付けない: readability R1 は bg-* 面の枠を剥ぎ、
+     scan-frames は枠なし bg-* 面＋pointer を違反として挙げるため、形は全てこのファイルの CSS で作る。
+    * 継ぎ目（活性タブが内容面へ融合する仕組み）:
+       1. 線は面板（#exam-panels／#sched-calendar-frame・full-width（scheduleは帯を枠の外側直上に配置））の border-top（2px --border-color）が
+          描き、面板自身を margin-top:-2px で帯の箱の下端の 2px へ巻き込む。線帯＝帯の箱の下端
+          2px＝非活性タブの下端と同じ座標（list の padding-bottom:2px）になるため、疑似要素や
+          別箱の border を重ねた旧設計のような fractional layout／rasterization のずれが出ない。
+       2. 開口は活性タブ自身の border-bottom（2px --bg-card）が描く。活性タブは margin-bottom:-2px
+          で非活性より 2px だけ下へせり出し、線帯を自分の箱で覆う（帯の z-index:1 が面板より帯の
+          丸ごとを前へ出すため、注释継ぎ目3）。list の overflow-y:hidden の clip 縁＝帯の下端＝
+          せり出し後の活性タブ下端なので clip されない。
+       3. 帯を z-index:1 にする理由: animations.css の cardEnter(both) が .tab-view.active の
+          直下子（帯・面板）に identity transform を残し両者をスタッキングコンテキスト化するため。
+          z:auto のままだと面板（ツリー順で後）が帯の丸ごと（活性タブのせり出し含む）を覆い、
+          開口が塞がる。帯を z-index:1 へ上げて帯の丸ごとを面板より前に描く。
+       4. 非活性タブは線の上に座る: 線帯は非活性タブの下端より下（list の padding-bottom:2px）に
+          あり、帯の full-width の線はタブ間の隙間・タブの下端・帯の両端に見える。
+   * 高さ: 非活性 min-height 2rem、活性 2.3rem（せり出し）。align-items:flex-end で全タブの下端を
+     帯の下端に揃える。test-schedule-month-nav は活性タブの computed min-height ≥36px を実測する
+     → 2.3rem(36.8px) を維持すること。
+   * スクロール list は上・左右に 6px の padding を取り、readability の button:hover リング
+     （--ring-width + offset 2px）がスクロールコンテナで切り取られないようにする。
+   -------------------------------------------------------------------------- */
+
+.folder-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.3rem;
+  /* 継ぎ目（注释継ぎ目1〜4参照）: 線は面板の border-top（margin-top:-2px で帯下端の 2px へ
+      巻き込む）が描き、開口は活性タブの border-bottom（margin-bottom:-2px のせり出し）が描く。
+      帯の margin-bottom:-2px は不要（面板・表示部が自分で巻き込む）。 */
+  position: relative;
+  /* 帯を panel（cardEnter の identity transform でスタッキングコンテキスト）より前面へ:
+      せり出した活性タブ（開口）を面板の線より前に描くため（注释継ぎ目3） */
+  z-index: 1;
 }
 
-#fxp-swatches span {
-  opacity: 0.9;
-  line-height: 1.25;
+.folder-tabs__list {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.3rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* 下端 2px = 継ぎ目の線帯（面板の border-top が帯下端の 2px へ描く）。非活性タブは線の上に座り、
+     clip 縁（list の padding box 下端＝帯の下端）はせり出し後の活性タブ下端と一致する */
+  padding: 6px 6px 2px;
+  scrollbar-width: none; /* スクロールバーは隠す（はみ出しは chevron が伝える） */
+  -webkit-overflow-scrolling: touch;
+}
+.folder-tabs__list::-webkit-scrollbar {
+  display: none;
+}
+
+.folder-tabs__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  flex: 0 0 auto;
+  min-height: 2rem;
+  padding: 0.4rem 0.85rem 0.5rem;
+  border: 2px solid var(--border-color); /* 面板／カード面と同じ枠色トークン（継ぎ目の線と両テーマで同色） */
+  border-bottom: none; /* 非活性は下辺開放 → 下の面の天端の線の上に座る（活性は下辺枠で線を隠す） */
+  border-radius: 10px 10px 0 0;
+  background-color: var(--bg-surface);
+  color: var(--text-soft);
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease-in, color 0.15s ease-in, border-color 0.15s ease-in;
+}
+.folder-tabs__btn:hover {
+  background-color: var(--bg-surface-strong);
+  color: var(--text-main);
+}
+.folder-tabs__btn[aria-selected="true"],
+.folder-tabs__btn.active {
+  min-height: 2.3rem; /* 非活性よりせり出す */
+  padding-top: 0.55rem;
+  background-color: var(--bg-card); /* 下端の内容面と同一面 → 継ぎ目なし */
+  color: var(--text-main);
+  position: relative; /* 面板の線より前面へ（帯の z-index:1 ＋注释継ぎ目3） */
+  z-index: 1;
+  /* 継ぎ目の開口（注释継ぎ目2）: 2px せり出して線帯を自分の箱で覆い、下辺枠 --bg-card で
+     線と同じ帯を面板内面同色で涂り替える（list の clip 縁までなので clipping されない） */
+  margin-bottom: -2px;
+  border-bottom: 2px solid var(--bg-card); /* 開口＝線帯を面板内面同色へ */
+}
+.folder-tabs__btn[aria-selected="true"]:hover,
+.folder-tabs__btn.active:hover {
+  background-color: var(--bg-card);
+  color: var(--text-main);
+}
+.folder-tabs__btn:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+/* chevron スクロールボタン: はみ出し時だけ表示（helper が [hidden] を切り替える）。
+   DOM 順は prev（left）→ list → next（right）の split 配置: ＜ はタブ領域の左・＞ は右に置み、
+   両端到達でそれぞれ hidden になる（schedule/exam とも同一順）。
+   スクロール端では disabled。contrast-scan は opacity を考慮しないため、
+   opacity 0.4 でも生 color の text-soft/bg-surface 組み合わせ（実測済み）のまま評価される。
+   [hidden] はこのファイルの display:inline-flex より勝たせること（UA の [hidden] では足りない） */
+.folder-tabs__nav[hidden] {
+  display: none;
+}
+.folder-tabs__nav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-end;
+  flex: 0 0 auto;
+  width: 1.6rem;
+  height: 1.6rem;
+  margin-bottom: 0.3rem;
+  border: none;
+  border-radius: 8px;
+  background-color: var(--bg-surface);
+  color: var(--text-soft);
+  cursor: pointer;
+  transition: background-color 0.15s ease-in, color 0.15s ease-in;
+}
+.folder-tabs__nav:hover:not(:disabled) {
+  background-color: var(--bg-surface-strong);
+  color: var(--text-main);
+}
+.folder-tabs__nav:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.folder-tabs__nav:disabled:hover {
+  outline: none; /* 全体の button:hover リングを disabled では出さない */
+}
+
+/* タブ帯の脇に出す注記（例: 考査の「作成メニューは教務権限者のみ」） */
+.folder-tabs__note {
+  align-self: flex-end;
+  padding-bottom: 0.55rem;
+  white-space: nowrap;
+}
+
+/* タブが開く面板（考査サブパネル）: 活性タブと同一の bg-card、.card と同じ 2px 実枠、下角のみ丸め。
+   天端の border-top が継ぎ目の線（帯の下端の 2px へ margin-top:-2px で巻き込む、注释継ぎ目1） */
+.folder-tabs__panel {
+  background-color: var(--bg-card);
+  /* 天端の border-top が継ぎ目の線（注释継ぎ目1）。margin-top:-2px（下の id 規則）で帯下端の
+     2px へ巻き込み、帯と面板の間に隙間を作らない */
+  border: 2px solid var(--border-color);
+  border-radius: 0 0 10px 10px;
+  padding: 0.75rem;
+}
+
+/* 定期考査: 面板を帯の下端の 2px へ巻き込む（線帯＝帯下端の 2px。space-y-4 の余白は継ぎ目を壊すため
+   id 規則で上書き。!important 不要: id×2 が space-y-4 の 2クラスより高い） */
+#exam-subtabs + #exam-panels {
+  margin-top: -2px;
 }
 

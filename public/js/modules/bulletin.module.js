@@ -23,6 +23,7 @@
 import { apiGet, apiPost, apiPut, apiPostForm, apiDelete, apiDownload, saveBlobAsFile } from '../api.js';
 import { formatDate, escapeHTML, refreshLucideIcons, openModal, closeModal, showToast, userAvatarHtml } from '../ui-helpers.js';
 import { state, setUnreadCount } from '../state.js';
+import { ENDPOINTS } from '../config.js';
 
 let bulletinsCache = [];
 // ★ 検索語（小文字化済み。空なら通常の日付表示）。検索語がある間は中心日が列表表示に影響しない全日表示
@@ -188,6 +189,11 @@ export function initBulletinModule() {
         <button type="button" id="bulletin-btn-create" class="btn-primary font-bold flex items-center gap-1.5 shrink-0">
           <i data-lucide="plus" class="w-4 h-4"></i> 新規投稿
         </button>
+        <!-- ★ Webhook通知設定ボタン (systemadmin=ADMIN のみ表示。サーバー側も requireAdminRole で 403) -->
+        <button type="button" id="bulletin-btn-webhook" class="btn-secondary font-bold flex items-center gap-1.5 shrink-0 hidden"
+                title="Webhook 通知設定（システム管理者のみ）">
+          <i data-lucide="webhook" class="w-4 h-4"></i> Webhook
+        </button>
       </div>
     </div>
 
@@ -231,6 +237,9 @@ export function initBulletinModule() {
 
   bindEvents();
 
+  // ★ Webhook設定ボタン: systemadmin (ADMIN) のみ表示 (他ロールは hidden。サーバー側も requireAdminRole で 403)
+  document.getElementById('bulletin-btn-webhook')?.classList.toggle('hidden', state.currentUser?.role !== 'ADMIN');
+
   // 初期表示日 = 今日 (JST)。左列はその日のタイトルだけを出す
   currentDayDate = currentDayDate || todayJstDate();
   calendarAnchor = currentDayDate;
@@ -260,6 +269,12 @@ function bindEvents() {
     }
     openModal('bulletin-modal');
   });
+
+  // ★ Webhook通知設定 (systemadmin=ADMIN のみボタン表示。サーバー側も 403)
+  document.getElementById('bulletin-btn-webhook')?.addEventListener('click', openWebhookSettingsModal);
+  document.getElementById('webhook-btn-save')?.addEventListener('click', saveWebhookSettings);
+  document.getElementById('webhook-btn-reset')?.addEventListener('click', resetWebhookTemplate);
+  document.getElementById('webhook-btn-test')?.addEventListener('click', testWebhookSend);
 
   // 新規投稿フォーム送信（リスナー重複防止のため要素をクローン。掲示開始日変更は newForm 側で委譲）
   const form = document.getElementById('bulletin-form');
@@ -1890,3 +1905,93 @@ window.__canDownloadDebug = (b, a) => ({
   author: b ? (b.authorId ?? b.author_id ?? null) : null,
   uploader: a ? (a.uploadedBy ?? a.uploaded_by ?? null) : null,
 });
+
+// ==========================================
+// ★ Webhook通知設定 (systemadmin=ADMIN 限定。ツールバーボタン → モーダル → 保存/復元/テスト)
+//   サーバー側も requireAdminRole + ハンドラ内で ADMIN 再チェック (UI の隠しは
+//   権限チェックではない。API 直叩きも 403)。設定は DB 単一行 (bulletin_webhook_settings)。
+// ==========================================
+
+/** サーバー応答 (data) をモーダルフォームへ反映 */
+function fillWebhookForm(s) {
+  const enabled = document.getElementById('webhook-enabled');
+  const endpoint = document.getElementById('webhook-endpoint');
+  const headers = document.getElementById('webhook-headers');
+  const template = document.getElementById('webhook-template');
+  const timeout = document.getElementById('webhook-timeout');
+  if (enabled) enabled.checked = Boolean(s.enabled);
+  if (endpoint) endpoint.value = s.endpointUrl || '';
+  if (headers) headers.value = s.headers && Object.keys(s.headers).length ? JSON.stringify(s.headers, null, 2) : '';
+  if (template) template.value = s.payloadTemplate || '';
+  if (timeout) timeout.value = s.timeoutSeconds || 8;
+}
+
+/** モーダルを開き現行設定を読み込む */
+async function openWebhookSettingsModal() {
+  try {
+    const res = await apiGet(ENDPOINTS.BULLETIN.WEBHOOK_SETTINGS);
+    fillWebhookForm(res.data || res.settings || {});
+    openModal('bulletin-webhook-modal');
+  } catch (err) {
+    showToast(err.message || 'Webhook 設定を読み込めませんでした。', 'error');
+  }
+}
+
+/** フォームを収集して保存 (サーバー正規化値を再反映して閉じる) */
+async function saveWebhookSettings() {
+  try {
+    const headersRaw = (document.getElementById('webhook-headers')?.value || '').trim();
+    let headers = null;
+    if (headersRaw) {
+      try {
+        headers = JSON.parse(headersRaw);
+      } catch {
+        showToast('ヘッダーは JSON オブジェクトで指定してください。', 'error');
+        return;
+      }
+      if (typeof headers !== 'object' || Array.isArray(headers)) {
+        showToast('ヘッダーは JSON オブジェクトで指定してください。', 'error');
+        return;
+      }
+    }
+    const enabled = Boolean(document.getElementById('webhook-enabled')?.checked);
+    const endpointUrl = (document.getElementById('webhook-endpoint')?.value || '').trim();
+    if (enabled && !endpointUrl) {
+      showToast('有効な場合は送信先 URL (https://) が必須です。', 'error');
+      return;
+    }
+    const res = await apiPut(ENDPOINTS.BULLETIN.WEBHOOK_SETTINGS, {
+      enabled,
+      endpointUrl,
+      headers,
+      payloadTemplate: (document.getElementById('webhook-template')?.value || '').trim(),
+      timeoutSeconds: Number(document.getElementById('webhook-timeout')?.value || 8),
+    });
+    fillWebhookForm(res.data || {});
+    showToast(res.message || 'Webhook 通知設定を保存しました。', 'success');
+    closeModal('bulletin-webhook-modal');
+  } catch (err) {
+    showToast(err.message || 'Webhook 設定の保存に失敗しました。', 'error');
+  }
+}
+
+/** 既定テンプレート (Power Automate Adaptive Card) へ戻す (他項目は維持) */
+async function resetWebhookTemplate() {
+  try {
+    const res = await apiPost(ENDPOINTS.BULLETIN.WEBHOOK_RESET_TEMPLATE, {});
+    fillWebhookForm(res.data || {});
+    showToast(res.message || '既定テンプレートに戻しました。', 'success');
+  } catch (err) {
+    showToast(err.message || '既定テンプレートの復元に失敗しました。', 'error');
+  }
+}
+
+/** テンプレート送信テスト (現行保存値ではなくフォーム値で送信するには一度保存が必要) */
+async function testWebhookSend() {
+  try {
+    const res = await apiPost(ENDPOINTS.BULLETIN.WEBHOOK_TEST, {});
+    showToast(res.message || 'テスト送信が完了しました。', res.data?.ok ? 'success' : 'error');
+  } catch (err) {
+    showToast(err.message || 'テスト送信に失敗しました。', 'error');
+  }
+}

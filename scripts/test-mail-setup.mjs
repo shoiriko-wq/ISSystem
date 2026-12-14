@@ -542,27 +542,33 @@ await sleep(1200);
 const first = await snapshot(page);
 check('サイドメニューの順序', JSON.stringify(first.labels) === JSON.stringify(EXPECTED_ORDER), first.labels);
 
-// 1b. ログイン直後、メールタブがアクティブでなくても裏で読み込む (未設定時は設定フォームではなく案内カード。新着トーストは出ない)
-check('ログイン直後はメールタブ外でも裏で読み込む（設定フォームの裏描画なし・新着トースト無し）',
-  first.hasForm === false && first.formInMailView === false && first.unconfiguredCard === true &&
+// 1b. ログイン直後、メールタブがアクティブでなくても裏で読み込む (未設定でも案内カードは出ず通常メール画面。新着トーストは出ない)
+check('ログイン直後はメールタブ外でも裏で読み込む（未設定でも案内カードなしの通常メール画面・新着トースト無し）',
+  first.hasForm === false && first.formInMailView === false && first.unconfiguredCard === false &&
+  first.hasInbox === true && first.hasHeaderTestBtn === false &&
   first.toasts.some((t) => t.includes('ログインしました')) && !first.toasts.some((t) => t.includes('新着メール')),
-  { hasForm: first.hasForm, inView: first.formInMailView, card: first.unconfiguredCard, toasts: first.toasts });
+  { hasForm: first.hasForm, inView: first.formInMailView, card: first.unconfiguredCard, inbox: first.hasInbox, toasts: first.toasts });
 
-// 2. メールタブの初期表示は通常画面 (接続設定フォームはビュー内に描画しない)
+// 2. メールタブの初期表示は通常画面 (未設定でも案内カードではなくボックスUI。接続設定フォームはビュー内に描画しない)
 await page.click('.app-sidebar [data-tab="mail"]');
 await sleep(1200);
 const setup = await snapshot(page);
 check('メールタブ表示', setup.viewActive === true, setup.viewActive);
-check('初回は通常画面（未設定の案内カード）で、設定フォームはビュー内に描画されない',
-  setup.hasForm === false && setup.formInMailView === false && setup.unconfiguredCard === true &&
-  setup.settingsModal.mounted === false,
-  { hasForm: setup.hasForm, inView: setup.formInMailView, card: setup.unconfiguredCard, modal: setup.settingsModal.mounted });
-check('未設定の案内カードに「メール設定…」導線がある',
-  setup.unconfiguredCardText.includes('メール接続が設定されていません') && setup.unconfiguredCardText.includes('メール設定…'),
-  setup.unconfiguredCardText.slice(0, 140));
+check('初回は通常メール画面（ヘッダー＋アカウント追加「+」タブ＋4フォルダタブ）で、設定フォームはビュー内に描画されない',
+  setup.hasForm === false && setup.formInMailView === false && setup.unconfiguredCard === false &&
+  setup.settingsModal.mounted === false && setup.addAccountBtn === true &&
+  setup.accountTabCount === 0 && setup.accountTabActive === '',
+  { hasForm: setup.hasForm, inView: setup.formInMailView, card: setup.unconfiguredCard, modal: setup.settingsModal.mounted,
+    addBtn: setup.addAccountBtn, tabs: setup.accountTabCount, active: setup.accountTabActive });
+check('4フォルダタブ（受信箱・送信ボックス・下書き・ごみ箱）が未設定でも出て、一覧は0件',
+  setup.hasInbox === true && setup.inboxTabCountText === '0件' &&
+  /受信ボックス/.test(setup.tabs.inboxText) && /送信ボックス/.test(setup.tabs.sentText) &&
+  /下書き/.test(setup.draftsTabText) && /ごみ箱/.test(setup.trashTabText),
+  { inbox: setup.hasInbox, inboxCount: setup.inboxTabCountText, tabs: setup.tabs,
+    drafts: setup.draftsTabText, trash: setup.trashTabText });
 
-// 2a. 「メール設定…」で body 直下のモーダルが開き、「設定するアカウント」chips と接続設定フォームが並ぶ
-await page.click('#mail-btn-open-settings');
+// 2a. ヘッダーの「メール設定」ボタンで body 直下のモーダルが開き、「設定するアカウント」chips と接続設定フォームが並ぶ
+await page.click('#mail-btn-settings');
 await sleep(900);
 const modalOpened = await snapshot(page);
 const ph = await page.evaluate(() => ({
@@ -571,7 +577,7 @@ const ph = await page.evaluate(() => ({
   sh: document.getElementById('mail-setup-smtp-host')?.getAttribute('placeholder') || '',
   shp: document.getElementById('mail-setup-smtp-port')?.getAttribute('placeholder') || '',
 }));
-check('「メール設定…」で #modal-container のモーダルが開く（タブビュー内ではない）',
+check('ヘッダーの「メール設定」ボタンで #modal-container のモーダルが開く（タブビュー内ではない）',
   modalOpened.settingsModal.mounted === true && modalOpened.settingsModal.open === true &&
   modalOpened.settingsModal.host === 'modal-container',
   modalOpened.settingsModal.geo);
@@ -623,9 +629,10 @@ await page.evaluate(() => {
 await sleep(900);
 const blocked = await snapshot(page);
 const htmlInvalid = await page.evaluate(() => document.getElementById('mail-setup-email').checkValidity() === false);
-check('ブラウザ側で不正メールを送信block（モーダルは開いたまま）',
-  htmlInvalid === true && blocked.formInSettingsModal === true && blocked.settingsModal.open === true && !blocked.hasInbox,
-  { htmlInvalid, formInModal: blocked.formInSettingsModal, modalOpen: blocked.settingsModal.open });
+check('ブラウザ側で不正メールを送信block（モーダルは開いたまま・裏は未設定の通常メール画面）',
+  htmlInvalid === true && blocked.formInSettingsModal === true && blocked.settingsModal.open === true &&
+  blocked.hasInbox === true && blocked.unconfiguredCard === false,
+  { htmlInvalid, formInModal: blocked.formInSettingsModal, modalOpen: blocked.settingsModal.open, card: blocked.unconfiguredCard });
 
 // 3b. サーバー検証: ブラウザは通すがサーバーが拒否する形式はエラートーストになりモーダルとフォームが残る
 await page.evaluate(() => {
@@ -637,9 +644,10 @@ await sleep(1200);
 const bad = await snapshot(page);
 const badToast = bad.toasts.some((t) => t.includes('メールアドレス'));
 check('サーバー検証でエラートースト', badToast === true, bad.toasts);
-check('不正メール後はモーダルとフォーム維持',
-  bad.formInSettingsModal === true && bad.settingsModal.open === true && !bad.hasInbox,
-  { formInModal: bad.formInSettingsModal, modalOpen: bad.settingsModal.open, hasInbox: bad.hasInbox });
+check('不正メール後はモーダルとフォーム維持（裏は未設定の通常メール画面のまま）',
+  bad.formInSettingsModal === true && bad.settingsModal.open === true &&
+  bad.hasInbox === true && bad.unconfiguredCard === false,
+  { formInModal: bad.formInSettingsModal, modalOpen: bad.settingsModal.open, hasInbox: bad.hasInbox, card: bad.unconfiguredCard });
 
 
 // 4. 正常な設定保存 -> モーダルは開いたまま、裏の画面が受信箱へ
@@ -1735,7 +1743,7 @@ check('フォルダ一覧の失敗は各フォルダ欄の保存値を作り替�
 const folderDb = await query(`SELECT count(*) AS n FROM mail_accounts WHERE user_id = 'kyomu01'`);
 check('フォルダ一覧は DB を書き換えない（アカウントは 1 件のまま）', String(folderDb.rows[0].n) === '1', { n: folderDb.rows[0].n });
 
-// 6c. 接続設定の削除: window.confirm → アカウントとメール履歴を消し、受信箱の「メール設定…」カードへ戻る
+// 6c. 接続設定の削除: window.confirm → アカウントとメール履歴を消し、未設定の通常メール画面（0件タブ）へ戻る
 const dbBefore = await query(`SELECT count(*) AS n FROM mail_accounts WHERE user_id = 'kyomu01'`);
 check('削除前のアカウントは 1 件', String(dbBefore.rows[0].n) === '1', { n: dbBefore.rows[0].n });
 const confirmsBeforeDel = confirms.length;
@@ -1747,12 +1755,14 @@ check('「このアカウントの設定を削除」は window.confirm を出し
   confirms[confirmsBeforeDel].includes('tanaka.ui@issystem.example') &&
   confirms[confirmsBeforeDel].includes('削除します'),
   { confirms: confirms.slice(confirmsBeforeDel) });
-check('設定削除で受信箱一覧が消え、未設定カード（「メール設定…」ボタン）へ戻る。ビュー内にフォームは再描画しない',
-  reset.hasInbox === false && reset.hasForm === false && reset.formInMailView === false &&
-  reset.unconfiguredCard === true && reset.unconfiguredCardText.includes('メール接続が設定されていません') &&
-  reset.unconfiguredCardText.includes('メール設定…'),
+check('設定削除で一覧は0件になっても、未設定の案内カードではなく通常メール画面（「+」タブ＋4フォルダ0件）へ戻る。ビュー内にフォームは再描画しない',
+  reset.hasInbox === true && reset.hasForm === false && reset.formInMailView === false &&
+  reset.unconfiguredCard === false && reset.addAccountBtn === true &&
+  reset.accountTabCount === 0 && reset.inboxTabCountText === '0件' &&
+  reset.sentTabCountText === '0件' && reset.draftsTabText.includes('0件') && reset.trashTabText.includes('0件'),
   { inbox: reset.hasInbox, form: reset.hasForm, inView: reset.formInMailView,
-    card: reset.unconfiguredCard, text: reset.unconfiguredCardText.slice(0, 120) });
+    card: reset.unconfiguredCard, addBtn: reset.addAccountBtn, tabs: reset.accountTabCount,
+    counts: `${reset.inboxTabCountText}/${reset.sentTabCountText}/${reset.draftsTabText}/${reset.trashTabText}` });
 check('削除でモーダルが撤去され、アカウントタブ・削除ボタン・フォルダ一覧ボタンも消える',
   reset.settingsModal.mounted === false && reset.accountTabCount === 0 &&
   reset.hasRemoveBtn === false && reset.hasFolderBtn === false && reset.hasHeaderTestBtn === false,

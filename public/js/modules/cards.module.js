@@ -12,7 +12,7 @@ import { state } from '../state.js';
 import { escapeHTML, formatDate, refreshLucideIcons, showToast, openModal, closeModal, userAvatarHtml } from '../ui-helpers.js';
 import { socketClient } from '../socket.js';
 import { switchTab } from '../main.js';
-import { loadChannels, selectChannel } from './chat.module.js';
+import { loadChannels, selectChannel, refreshChatCardBanner } from './chat.module.js';
 import { loadApprovalSummary } from './dashboard.module.js';
 
 /** カード種別の語（サーバーのホワイトリスト CARD_TYPES と同じ） */
@@ -80,7 +80,7 @@ function cardRowHtml(c) {
   const stateText = c.is_dismissed ? '処理済み' : (c.my_response ? answerLabel(c, c.my_response) : '未回答');
   const due = c.due_at ? formatDate(c.due_at, false) : '無期限';
   const allAnswered = c.response_count >= c.target_count;
-  const badgeCls = 'card-status badge !py-0 flex items-center shrink-0 text-[10.5px] leading-[14px]';
+  const badgeCls = 'card-status badge !py-0 flex items-center shrink-0 text-[12px] leading-[16px]';
   let status;
   if (c.is_dismissed) {
     status = `<span class="${badgeCls} badge-muted">処理済み</span>`;
@@ -94,13 +94,13 @@ function cardRowHtml(c) {
   return `
     <div class="card card--framed" role="button" tabindex="0" data-card-id="${c.id}" data-own="${c.is_creator ? '1' : '0'}" title="${escapeHTML(c.title)}">
       <div class="flex items-center gap-2 min-w-0">
-        <span class="badge ${TYPE_BADGE[c.card_type] || 'badge-muted'} !py-0 flex items-center gap-1 shrink-0 text-[11px] leading-[15px]">
+        <span class="badge ${TYPE_BADGE[c.card_type] || 'badge-muted'} !py-0 flex items-center gap-1 shrink-0 text-[12px] leading-[16px]">
           <i data-lucide="${TYPE_ICON[c.card_type] || 'square'}" class="w-3 h-3"></i> ${TYPE_LABEL[c.card_type] || 'カード'}
         </span>
-        <span data-card-title class="flex-1 min-w-0 truncate text-[14px] font-bold text-main leading-[17px]">${escapeHTML(c.title)}</span>
+        <span data-card-title class="flex-1 min-w-0 truncate text-[16px] font-bold text-main leading-[20px]">${escapeHTML(c.title)}</span>
         ${status}
       </div>
-      <div class="card-meta flex items-center gap-2 min-w-0 font-mono text-[10.5px] leading-[13px] text-muted">
+      <div class="card-meta flex items-center gap-2 min-w-0 font-mono text-[12px] leading-[15px] text-muted">
         <span class="card-meta-creator shrink-0 truncate">起案 ${escapeHTML(c.creator_name || '')}</span>
         <span class="card-meta-count shrink-0 ${c.accept_state === 'OPEN' ? 'text-main' : 'text-muted'}">${c.response_count}/${c.target_count}</span>
         <span class="card-meta-due shrink-0">${due}</span>
@@ -200,7 +200,7 @@ function responsesHtml(card) {
         <span class="text-xs font-bold text-main shrink-0">${escapeHTML(r.user_name || '')}</span>
         <span class="badge ${answerClass} shrink-0">${escapeHTML(answerLabelText)}</span>
         ${r.comment ? `<span class="text-xs text-soft min-w-0 truncate">「${escapeHTML(r.comment)}」</span>` : ''}
-        <span class="ml-auto text-[10px] text-muted font-mono shrink-0">${formatDate(r.responded_at)}</span>
+        <span class="ml-auto text-xs text-muted font-mono shrink-0">${formatDate(r.responded_at)}</span>
       </div>`;
   }).join('');
 }
@@ -214,8 +214,8 @@ async function loadUnanswered(cardId) {
     if (numEl) numEl.textContent = String(res.count ?? (res.unanswered || []).length);
     if (listEl) {
       listEl.innerHTML = (res.unanswered || []).map((u) => (
-        `<span class="badge badge-danger text-[10px]">${escapeHTML(u.name || u.staff_code || '')}</span>`
-      )).join('') || '<span class="text-[10px] text-success font-bold">全員回答済み</span>';
+        `<span class="badge badge-danger text-xs">${escapeHTML(u.name || u.staff_code || '')}</span>`
+      )).join('') || '<span class="text-xs text-success font-bold">全員回答済み</span>';
     }
     refreshLucideIcons();
   } catch (e) {
@@ -541,10 +541,14 @@ function bindCardSocket() {
     if (String(data?.card_id) === String(currentCardId)) openCardDetail(currentCardId);
     loadApprovalCards();
     loadApprovalSummary();
+    // 承認カード固定バナー（チャット画面）の回答数・状態も追従する（閲覧中部屋がカード部屋時のみ再取得）
+    refreshChatCardBanner();
   });
 
   register('card:chat_opened', () => {
     loadChannels();
+    // 専用部屋ができた／メンバー補完されたので、チャット画面のバナーと一覧を最新化する
+    refreshChatCardBanner();
   });
 
   register('card:dismissed', (data) => {
@@ -566,6 +570,11 @@ export function initApprovalCardsModule() {
   document.getElementById('card-respond-form')?.addEventListener('submit', submitResponse);
   document.getElementById('card-open-chat-btn')?.addEventListener('click', openCardChat);
   document.getElementById('card-dismiss-btn')?.addEventListener('click', toggleDismiss);
+  // チャット画面の承認カード固定バナー（chat.module.js）の「カードの詳細を開く」→ この.detailモーダルへ橋渡し
+  document.addEventListener('chat:card-banner-open-detail', (e) => {
+    const cardId = e?.detail?.cardId;
+    if (cardId) openCardDetail(cardId);
+  });
 
   // 「全員に送る」で個別チェックを全チェック＋押下不可（外す時だけ全解除）、種別 SURVEY で注釈欄を出す
   document.getElementById('card-target-all')?.addEventListener('change', () => syncTargetEnabled({ reset: true }));

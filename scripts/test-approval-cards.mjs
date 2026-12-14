@@ -3,7 +3,7 @@
  *
  * 検証項目（67項目）:
  *  0. メイン部のタイトルバー（h2「簡易承認カード」＋件数、「カードを作る」はバーの右端。メールのバーと同一の背景・枠・角丸・文字寸法を px で実測。旧決裁申請 UI は撤廃済み）
- *  1. 一覧描画（種別バッヂ・タイトル14px太字・下段3列（起案者・回答数・期限）の x 揃え・行高60px・幅100%＝タイトルバーと同一幅・行クリックのリング3px・左帯4pxの起案者色分け（自分の起案=info青＋info-soft、他人=border-main）・状態バッヂ（要返答=黄・完了=緑・処理済み=淡色））
+ *  1. 一覧描画（種別バッヂ・タイトル16px太字・下段3列（起案者・回答数・期限）の x 揃え・行高72px・幅100%＝タイトルバーと同一幅・行クリックのリング3px・左帯4pxの起案者色分け（自分の起案=info青＋info-soft、他人=border-main）・状態バッヂ（要返答=黄・完了=緑・処理済み=淡色））
  *  2. 作成モーダルの7条件（種類・タイトル・内容・選択肢・全員に送る・送信対象名簿・作成ボタン）
  *  3. 送信対象の個別チェック（実マウスクリックで押下でき、押下は保持される。個別だけのカードは選んだ N 名だけ＝DB の target 行と一覧行 0/N、選ばれた者だけ MY_PENDING に出り API 行は can_respond、起案者は MY_PENDING に出ない）
  *  3b. 3ページ同時（各ページの state は各自のログインユーザー。共有 localStorage の最終トークンに流されない）
@@ -340,6 +340,29 @@ const openChannel = (page, roomId) =>
     roomId
   );
 
+/** 承認カード固定バナー（#chat-card-banner）の状態を実測する */
+const bannerState = (page) =>
+  page.evaluate(() => {
+    const el = document.getElementById('chat-card-banner');
+    if (!el) return { exists: false };
+    const q = (s) => el.querySelector(s);
+    const txt = (s) => (q(s)?.textContent || '').replace(/\s+/g, ' ').trim();
+    return {
+      exists: true,
+      hidden: el.classList.contains('hidden'),
+      type: txt('.chat-card-banner-type'),
+      status: txt('.chat-card-banner-status'),
+      count: txt('.chat-card-banner-count'),
+      title: txt('.chat-card-banner-title'),
+      detailHidden: q('#chat-card-banner-detail')?.classList.contains('hidden'),
+      body: txt('.chat-card-banner-body'),
+      unans: txt('.chat-card-banner-unans'),
+      toggleLabel: txt('#chat-card-banner-toggle-label'),
+      ariaExpanded: q('#chat-card-banner-toggle')?.getAttribute('aria-expanded'),
+      openBtn: !!q('#chat-card-banner-open'),
+    };
+  });
+
 const toastTexts = (page) =>
   page.evaluate(() =>
     Array.from(document.querySelectorAll('#toast-container > div')).map((t) => t.textContent.replace(/\s+/g, ' ').trim())
@@ -486,10 +509,10 @@ const css = await CREATOR.evaluate(() => {
     rowH: Math.round(el.closest('[data-card-id]').getBoundingClientRect().height),
   };
 });
-check('タイトルは14px・太字（700以上）', css.fontSize === '14px' && Number(css.weight) >= 700, css);
-check('カード行の高さは60px（2段分の高さ）', css.rowH === 60, css);
+check('タイトルは16px・太字（700以上）', css.fontSize === '16px' && Number(css.weight) >= 700, css);
+check('カード行の高さは72px（2段分の高さ）', css.rowH === 72, css);
 
-// ---- 2. カード行クリックのリング（3px）と行の寸法（高35px・幅95%）----
+// ---- 2. カード行クリックのリング（3px）と行の寸法（高72px・幅100%）----
 const rowSel = '#cards-list [role="button"]';
 await CREATOR.click(rowSel);   // 実マウスクリック（:focus が入る）
 await sleep(700);
@@ -524,8 +547,8 @@ check(
   ringCss
 );
 check(
-  'カード行はタイトルバーと同一幅（列幅100%）、高さは60px、クリックで詳細モーダルが開く',
-  ringCss.widthRatio === 100 && ringCss.rowH === 60 && ringCss.detailOpen,
+  'カード行はタイトルバーと同一幅（列幅100%）、高さは72px、クリックで詳細モーダルが開く',
+  ringCss.widthRatio === 100 && ringCss.rowH === 72 && ringCss.detailOpen,
   ringCss
 );
 await CREATOR.evaluate(() => document.querySelector('#card-detail-modal .modal-close').click());
@@ -588,16 +611,16 @@ const layout = await CREATOR.evaluate(() => {
 });
 check('カード幅はタイトルバー（ヘッダー）と同一幅（±2px）', Math.abs(layout.barW - layout.rowW) <= 2, { barW: layout.barW, rowW: layout.rowW });
 check(
-  '自分の起案行は info 青の左帯4px＋info-soft 系の淡色背景（#e0e9fc＝info-soft と最大チャンネル差6以下、他人行の白と違う）。カード枠は 2px 実線・角丸 13.125px。上段26px（種別バッヂ高）＋下段13pxの2段・タイトル14px・下段10.5px',
+  '自分の起案行は info 青の左帯4px＋info-soft 系の淡色背景（#e0e9fc＝info-soft と最大チャンネル差6以下、他人行の白と違う）。カード枠は 2px 実線・角丸 13.125px。上段26px（種別バッヂ高＝アイコン駆動で標題拡大でも不変）＋下段15pxの2段・タイトル16px・下段12px',
   layout.ownBorder === '4px ' + layout.expInfoBand &&
     rgbDist(rgbOf(layout.ownBg), rgbOf(layout.expInfoBg)) <= 6 &&
     rgbOf(layout.ownBg)[2] > rgbOf(layout.ownBg)[0] &&
     layout.ownBg !== 'rgb(255, 255, 255)' &&
     layout.ownTop === '2px solid 13.125px' &&
     layout.upperH === 26 &&
-    layout.metaH === 13 &&
-    layout.titleSize === '14px' &&
-    layout.metaSize === '10.5px',
+    layout.metaH === 15 &&
+    layout.titleSize === '16px' &&
+    layout.metaSize === '12px',
   { ownBorder: layout.ownBorder, expInfoBand: layout.expInfoBand, ownBg: layout.ownBg, expInfoBg: layout.expInfoBg, ownBgRgb: rgbOf(layout.ownBg), expInfoBgRgb: rgbOf(layout.expInfoBg), dist: rgbDist(rgbOf(layout.ownBg), rgbOf(layout.expInfoBg)), ownTop: layout.ownTop, upperH: layout.upperH, metaH: layout.metaH, titleSize: layout.titleSize, metaSize: layout.metaSize }
 );
 check(
@@ -768,6 +791,36 @@ check('起案者のチャットタブで専用部屋が開く（部屋名に【�
   activeTitle: csCreate.activeTitle,
 });
 
+// ---- 7b. 承認カード固定バナー（起案者側）----
+await sleep(600);
+const bannerStatusExp = activeCount > 1 ? '受付中' : '完了'; // 全員回答済みなら完了バッジ
+const bnCreate = await bannerState(CREATOR);
+check(
+  `起案者の専用部屋でバナーが常時表示（種別＝承認・${bannerStatusExp}・回答 1/${activeCount}）`,
+  bnCreate.exists && bnCreate.hidden === false && bnCreate.type.includes('承認') && bnCreate.status === bannerStatusExp && bnCreate.count === `回答 1/${activeCount}`,
+  bnCreate
+);
+check('部屋名（【承認】＋タイトル）と重複するためバナーのタイトル欄は省かれる', bnCreate.title === '', { title: bnCreate.title });
+check('初期は詳細（本文・未回答者）が畳まれている', bnCreate.detailHidden === true && bnCreate.toggleLabel === '展開', bnCreate);
+await CREATOR.click('#chat-card-banner-toggle');
+await sleep(400);
+const bnCreateExp = await bannerState(CREATOR);
+const unansExp = activeCount > 1 ? `未回答 ${activeCount - 1}名` : '全員回答済み';
+check(
+  `展開で本文と未回答者数が出る（本文・${unansExp}・ボタンは畳む・aria-expanded=true）`,
+  bnCreateExp.detailHidden === false && bnCreateExp.body.includes('運動場使用の承認申請') && bnCreateExp.unans.includes(unansExp) && bnCreateExp.toggleLabel === '畳む' && bnCreateExp.ariaExpanded === 'true' && bnCreateExp.openBtn === true,
+  bnCreateExp
+);
+await CREATOR.click('#chat-card-banner-open');
+await sleep(1200);
+const bnModal = await CREATOR.evaluate(() => ({
+  open: !document.getElementById('card-detail-modal').classList.contains('hidden'),
+  title: (document.getElementById('card-detail-title')?.textContent || '').replace(/\s+/g, ' ').trim(),
+}));
+check('「カードの詳細を開く」で CustomEvent 橋渡しにより詳細モーダルが開く', bnModal.open && bnModal.title.includes(TITLE), bnModal);
+await CREATOR.evaluate(() => document.querySelector('#card-detail-modal .modal-close').click());
+await sleep(400);
+
 const dbRow = await users.db.query(
   'SELECT c.chat_channel_id, ch.card_id, ch.type FROM simple_cards c JOIN chat_channels ch ON ch.id = c.chat_channel_id WHERE c.id = $1',
   [newId]
@@ -803,6 +856,22 @@ const msResp = (await chatState(RESP)).messages;
 const msCreate = (await chatState(CREATOR)).messages;
 check('相手が部屋を選んで発言でき、自分の部屋に出る', opened && msResp.some((m) => m.includes(say)), { opened, n: msResp.length });
 check('起案者の同じ部屋へ発言が追従する', msCreate.some((m) => m.includes(say)), { n: msCreate.length });
+
+// ---- 8b. 承認カード固定バナー（応答者側・通常部屋では非表示）----
+const bnResp = await bannerState(RESP);
+check(
+  `応答者側でもバナーが常時表示（種別＝承認・${bannerStatusExp}・回答 1/${activeCount}）`,
+  bnResp.exists && bnResp.hidden === false && bnResp.type.includes('承認') && bnResp.status === bannerStatusExp && bnResp.count === `回答 1/${activeCount}`,
+  bnResp
+);
+const openedKyomu = await openChannel(RESP, 'kyomu'); // 通常チャンネル（card_id なし）へ切り替えてバナーが消えることを確認
+await sleep(1400);
+const bnNormal = await bannerState(RESP);
+check('通常チャンネル（kyomu）ではバナーが非表示になり中身も空になる（resetCardBanner）', openedKyomu && bnNormal.exists && bnNormal.hidden === true && bnNormal.type === '' && bnNormal.count === '', { openedKyomu, ...bnNormal });
+await openChannel(RESP, roomId); // 専用部屋へ戻れば再描画される
+await sleep(1400);
+const bnBack = await bannerState(RESP);
+check('専用部屋へ戻るとバナーが再描画される（部屋入場のたび loadMessages から描画）', bnBack.exists && bnBack.hidden === false && bnBack.count === `回答 1/${activeCount}` && bnBack.detailHidden === true, bnBack);
 
 // ---- 9. アンケート（記述式→選択肢式）----
 const SURVEY_D = 'UI検証記述アンケート ' + ts;
@@ -1055,10 +1124,10 @@ check(
   { ownBorder: layout.ownBorder, ownBg: layout.ownBg, otherBorder: layoutR.otherBorder, otherBg: layoutR.otherBg, expBorderMain: layoutR.expBorderMain }
 );
 check(
-  '下段3列（起案者 92px・回答数 48px・期限 66px）は他人の3行以上で同じ x 位置に縦揃え（box が実在＝cx>10px）',
+  '下段3列（起案者 104px・回答数 56px・期限 78px）は他人の3行以上で同じ x 位置に縦揃え（box が実在＝cx>10px）',
   layoutR.metas.length >= 3 &&
     layoutR.metas.every((m) => m.cx > 10 && m.cx === layoutR.metas[0].cx && m.kx === layoutR.metas[0].kx && m.dx === layoutR.metas[0].dx) &&
-    layoutR.metas.every((m) => m.cw === 92 && m.kw === 48 && m.dw === 66),
+    layoutR.metas.every((m) => m.cw === 104 && m.kw === 56 && m.dw === 78),
   layoutR.metas
 );
 check(
@@ -1112,7 +1181,7 @@ const doneStatus = await CREATOR.evaluate((t) => {
   };
 }, DONE);
 check(
-  '全対象（2名）が回答したカードは行が 2/2 になり上段右が「完了」バッヂ（緑＝success-soft と text-success-strong）へ変わる（回答2件は 201、行高 60px）',
+  '全対象（2名）が回答したカードは行が 2/2 になり上段右が「完了」バッヂ（緑＝success-soft と text-success-strong）へ変わる（回答2件は 201、行高 72px）',
   rDone0.status === 201 &&
     rDone1.status === 201 &&
     !!rowDone &&
@@ -1120,7 +1189,7 @@ check(
     doneStatus.text === '完了' &&
     doneStatus.bg === doneStatus.expSuccBg &&
     doneStatus.color === doneStatus.expSuccText &&
-    doneStatus.rowH === 60,
+    doneStatus.rowH === 72,
   { r0: rDone0.status, r1: rDone1.status, rowDone, doneStatus }
 );
 

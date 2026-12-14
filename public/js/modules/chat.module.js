@@ -269,6 +269,11 @@ export async function initChatModule() {
           </div>
         </div>
 
+        <!-- 承認カード固定バナー（card_id を持つ専用部屋だけ表示。loadMessages で状態を必ずリセットする）
+             ※ .card--framed を付けない＝readability.css 第10節のホバー浮き上がり・リングが誤発火しない静的バナー。
+                flex-shrink:0（components.css）で メッセージ一覧 flex-1 → composer の順に縦積みされ、行の高さは変えない -->
+        <div id="chat-card-banner" class="chat-card-banner hidden" role="region" aria-label="このチャットが紐づく承認カード"></div>
+
         <!-- メッセージタイムライン表示領域 -->
         <div id="chat-messages-container" class="flex-1 overflow-y-auto p-4 space-y-4 bg-inset">
           <div class="text-center py-10 text-xs text-muted">メッセージを読み込み中...</div>
@@ -458,7 +463,10 @@ export async function loadChannels() {
       name: ch.name,
       icon: 'users',
       unread: ch.unread || 0,
-      type: ch.type || 'GROUP'
+      type: ch.type || 'GROUP',
+      // 承認カード専用部屋の紐付け（chat_channels.card_id、通常部屋は NULL）。
+      // 開くとチャット上部に固定バナーを出す判定に使う（GET /api/approvals/cards/:id/chat へ繋ぐ）
+      card_id: ch.card_id ?? null
     }));
   } catch (e) {
     console.warn('[Chat] チャンネル一覧取得フォールバック:', e.message);
@@ -596,6 +604,9 @@ function setupSocketListeners() {
           icon: 'users', // ★ 職員全体グループは撤廃済み。グループのアイコンは users のみ
           unread: 0,
           type: ch.type || 'GROUP',
+          // card_id は通常ここへ届かない（作成応答は channel 本体）。承認部屋の同期は
+          // card:chat_opened 時の loadChannels()（GET /chat/channels の card_id 付き）が担う
+          card_id: ch.card_id ?? null,
         });
         renderChannels();
         showToast(`新しいグループ「${ch.name || newId}」が作成されました`, 'info');
@@ -616,6 +627,7 @@ function setupSocketListeners() {
           existing.name = serverCh.name;
           existing.icon = 'users'; // ★ 職員全体グループは撤廃済み
           existing.type = serverCh.type || existing.type;
+          existing.card_id = serverCh.card_id ?? existing.card_id ?? null;
         } else {
           chatChannels.push({
             id: serverCh.id,
@@ -623,6 +635,7 @@ function setupSocketListeners() {
             icon: 'users', // ★ 職員全体グループは撤廃済み
             unread: serverCh.unread || 0,
             type: serverCh.type || 'GROUP',
+            card_id: serverCh.card_id ?? null,
           });
         }
       });
@@ -880,10 +893,116 @@ function renderChannels() {
   refreshLucideIcons();
 }
 
+// ── 承認カード固定バナー（card_id を持つ専用部屋だけ表示。v3.2.2追加21・2026-12-13） ──
+// ヘッダー直下・メッセージ一覧（flex-1）の上に置く静的バナー。flex-shrink:0（components.css）で
+// メッセージ領域と composer の縦積み構造は変えない。通常部屋（card_id=null）では hidden のまま。
+// ※ .card--framed を付けない＝readability.css 第10節のホバー浮き上がり・リングが誤発火しない。
+const BANNER_TYPE_LABEL = { APPROVAL: '承認', ACKNOWLEDGE: '確認', ATTENDANCE: '出欠', SURVEY: 'アンケート' };
+const BANNER_TYPE_BADGE = { APPROVAL: 'badge-warning', ACKNOWLEDGE: 'badge-info', ATTENDANCE: 'badge-accent', SURVEY: 'badge-success' };
+const BANNER_TYPE_ICON = { APPROVAL: 'check-square', ACKNOWLEDGE: 'eye', ATTENDANCE: 'users', SURVEY: 'clipboard-list' };
+const BANNER_ACCEPT_LABEL = { OPEN: '受付中', EXPIRED: '期限切れ', CLOSED: '受付終了' };
+let cardBannerExpanded = false;   // 展開トグルの状態（部屋切替で必ずリセット）
+let cardBannerCardId = null;      // 描画中のバナーが指すカード（取得中の部屋切替＝Race 防止の照合に使う）
+
+/** バナー状態のリセット（部屋切替・空状態・非承認部屋で必ず呼ぶ） */
+function resetCardBanner() {
+  cardBannerExpanded = false;
+  cardBannerCardId = null;
+  const el = document.getElementById('chat-card-banner');
+  if (!el) return;
+  el.classList.add('hidden');
+  el.innerHTML = '';
+}
+
 /**
- * グループが未作成（または全部非表示）時の空状態を描画する
- * ★ 職員全体チャット撤廃（2026/11/9 v3.1.2）
+ * 承認カード固定バナーの描画（loadMessages から呼ぶ。card_id の無い部屋は即 hidden）
+ * GET /api/approvals/cards/:id（詳細＝accept_state・回答数・未回答数・本文）から要約を取得する。
+ * カード削除時の SET NULL / 404 は黙って非表示（部屋自体は通常チャットとして使える）。
+ * @param {Object|null} channelInfo - chatChannels の要素（card_id を持つとバナーを出す）
  */
+async function renderCardBanner(channelInfo) {
+  resetCardBanner();
+  const el = document.getElementById('chat-card-banner');
+  if (!el || !channelInfo || channelInfo.card_id == null) return;
+
+  cardBannerCardId = channelInfo.card_id;
+  let card = null;
+  try {
+    const res = await apiGet(`/approvals/cards/${channelInfo.card_id}`);
+    card = res.card || null;
+  } catch (e) {
+    // 削除済みカード（404）・権限外はバナーを出さない（部屋は通常チャットとして使える）
+    console.warn('[Chat] カード要約の取得に失敗（バナー非表示）:', e.message);
+    return;
+  }
+  if (!card) return;
+  // 取得中に部屋を切り替えていた場合は stale 描画を止める
+  if (String(channelInfo.card_id) !== String(cardBannerCardId)) return;
+
+  const allAnswered = card.response_count >= card.target_count;
+  const stateBadge = allAnswered
+    ? '<span class="chat-card-banner-status badge badge-success !py-0 shrink-0">完了</span>'
+    : `<span class="chat-card-banner-status badge ${card.accept_state === 'OPEN' ? 'badge-warning' : 'badge-muted'} !py-0 shrink-0">${BANNER_ACCEPT_LABEL[card.accept_state] || '受付中'}</span>`;
+  // 部屋名（【承認】＋タイトル）とバナーのタイトルが重複しないよう、ヘッダーに同じタイトルが出る時はタイトル欄を省く
+  const dupTitle = channelInfo.name && channelInfo.name.includes(card.title);
+  const titleSpan = dupTitle
+    ? ''
+    : `<span class="chat-card-banner-title flex-1 min-w-0 truncate font-bold text-main" title="${escapeHTML(card.title)}">${escapeHTML(card.title)}</span>`;
+
+  el.innerHTML = `
+    <div class="chat-card-banner-row">
+      <span class="chat-card-banner-type badge ${BANNER_TYPE_BADGE[card.card_type] || 'badge-muted'} !py-0 flex items-center gap-1 shrink-0">
+        <i data-lucide="${BANNER_TYPE_ICON[card.card_type] || 'square'}" class="w-3 h-3"></i> ${BANNER_TYPE_LABEL[card.card_type] || 'カード'}
+      </span>
+      ${titleSpan || '<span class="chat-card-banner-title flex-1 min-w-0"></span>'}
+      ${stateBadge}
+      <span class="chat-card-banner-count font-mono text-muted shrink-0">回答 ${card.response_count}/${card.target_count}</span>
+      <button type="button" id="chat-card-banner-toggle" class="chat-card-banner-toggle btn-secondary py-0.5 px-2 shrink-0"
+              aria-expanded="${cardBannerExpanded ? 'true' : 'false'}"
+              title="${cardBannerExpanded ? 'バナーを畳む' : 'カードの本文と未回答者を見る'}">
+        <span id="chat-card-banner-toggle-label">${cardBannerExpanded ? '畳む' : '展開'}</span>
+      </button>
+    </div>
+    <div id="chat-card-banner-detail" class="chat-card-banner-detail ${cardBannerExpanded ? '' : 'hidden'}">
+      <p class="chat-card-banner-body text-soft">${escapeHTML(card.body || '（本文なし）')}</p>
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <span class="chat-card-banner-unans text-muted">
+          ${allAnswered ? '全員回答済み' : `未回答 ${card.unanswered_count}名`}
+        </span>
+        <button type="button" id="chat-card-banner-open" class="chat-card-banner-open btn-secondary py-0.5 px-2 shrink-0"
+                title="簡易承認タブの詳細モーダルを開く">カードの詳細を開く</button>
+      </div>
+    </div>
+  `;
+  el.classList.remove('hidden');
+
+  document.getElementById('chat-card-banner-toggle')?.addEventListener('click', () => {
+    cardBannerExpanded = !cardBannerExpanded;
+    document.getElementById('chat-card-banner-detail')?.classList.toggle('hidden', !cardBannerExpanded);
+    const btn = document.getElementById('chat-card-banner-toggle');
+    const label = document.getElementById('chat-card-banner-toggle-label');
+    if (btn) btn.setAttribute('aria-expanded', String(cardBannerExpanded));
+    if (label) label.textContent = cardBannerExpanded ? '畳む' : '展開';
+    if (btn) btn.title = cardBannerExpanded ? 'バナーを畳む' : 'カードの本文と未回答者を見る';
+  });
+  // 詳細モーダルは cards.module が開く（循環 import を避け CustomEvent で橋渡しする）
+  document.getElementById('chat-card-banner-open')?.addEventListener('click', () => {
+    document.dispatchEvent(new CustomEvent('chat:card-banner-open-detail', { detail: { cardId: card.id } }));
+  });
+  refreshLucideIcons();
+}
+
+/**
+ * 他モジュール（cards.module）からのバナー再描画入口。
+ * card:responded / card:chat_opened 等で、閲覧中の部屋が card_id を持つ時だけ再取得する。
+ * チャットタブ非表示でも DOM は残るため状態は保持され、再表示時の loadMessages で最新化する。
+ */
+export async function refreshChatCardBanner() {
+  if (!currentChannelId) return;
+  const ch = chatChannels.find((c) => c.id === currentChannelId);
+  if (!ch) return;
+  await renderCardBanner(ch);
+}
 function showEmptyChannelState() {
   const titleEl = document.getElementById('chat-active-title');
   const iconEl = document.getElementById('chat-active-icon');
@@ -893,6 +1012,7 @@ function showEmptyChannelState() {
   if (titleEl) titleEl.textContent = '職員チャット';
   if (iconEl) iconEl.setAttribute('data-lucide', 'users');
   if (countEl) countEl.textContent = '0';
+  resetCardBanner();
 
   if (container) {
     container.innerHTML = `
@@ -929,6 +1049,9 @@ export async function loadMessages(channelId = currentChannelId) {
 
   if (titleEl && channelInfo) titleEl.textContent = channelInfo.name;
   if (iconEl && channelInfo) iconEl.setAttribute('data-lucide', channelInfo.icon || 'users');
+
+  // 部屋切替・読み込み時は必ずバナー状態をリセットして描き直す（通常部屋は hidden のまま＝既存部屋へ影響しない）
+  await renderCardBanner(channelInfo);
 
   const headerActionsEl = document.getElementById('chat-header-actions');
   if (headerActionsEl) {

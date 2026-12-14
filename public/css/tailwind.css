@@ -915,10 +915,6 @@ video {
   height: 2rem;
 }
 
-.h-9 {
-  height: 2.25rem;
-}
-
 .h-\[2\.4rem\] {
   height: 2.4rem;
 }
@@ -1085,10 +1081,6 @@ video {
 
 .w-80 {
   width: 20rem;
-}
-
-.w-9 {
-  width: 2.25rem;
 }
 
 .w-auto {
@@ -1316,10 +1308,6 @@ video {
 
 .items-center {
   align-items: center;
-}
-
-.items-baseline {
-  align-items: baseline;
 }
 
 .items-stretch {
@@ -1764,10 +1752,6 @@ video {
   padding-right: 0.75rem;
 }
 
-.pt-0\.5 {
-  padding-top: 0.125rem;
-}
-
 .pt-1 {
   padding-top: 0.25rem;
 }
@@ -1809,10 +1793,6 @@ video {
   line-height: 2rem;
 }
 
-.text-\[10\.5px\] {
-  font-size: 10.5px;
-}
-
 .text-\[10px\] {
   font-size: 10px;
 }
@@ -1829,8 +1809,8 @@ video {
   font-size: 13px;
 }
 
-.text-\[14px\] {
-  font-size: 14px;
+.text-\[16px\] {
+  font-size: 16px;
 }
 
 .text-\[8px\] {
@@ -1894,20 +1874,16 @@ video {
   line-height: 1rem;
 }
 
-.leading-\[13px\] {
-  line-height: 13px;
-}
-
-.leading-\[14px\] {
-  line-height: 14px;
-}
-
 .leading-\[15px\] {
   line-height: 15px;
 }
 
-.leading-\[17px\] {
-  line-height: 17px;
+.leading-\[16px\] {
+  line-height: 16px;
+}
+
+.leading-\[20px\] {
+  line-height: 20px;
 }
 
 .leading-none {

@@ -8,7 +8,7 @@
  */
 
 import { state } from '../../state.js';
-import { refreshLucideIcons, showToast } from '../../ui-helpers.js';
+import { refreshLucideIcons, setupFolderTabScroll, showToast } from '../../ui-helpers.js';
 import { socketClient } from '../../socket.js';
 import { examStore, examApi, loadBoard, resolveActiveExamId, isKyomuUser, syncRoleKyomu } from './exam.shared.js';
 import { renderPlanTab, bindPlanTab } from './exam.plan.ui.js';
@@ -100,20 +100,31 @@ function renderHeader() {
   refreshLucideIcons();
 }
 
+/** サブタブはフォルダ見出しタブ（folder-tabs コンポーネント、components.css 末尾）:
+    上角のみ丸め、活性タブはせり出して下の面板（#exam-panels.folder-tabs__panel）と
+    同色でシームレスに融合。1行横スクロール、はみ出し時のみ chevron が出る
+    （setupFolderTabScroll が計測）。状態は [aria-selected] で表現
+    （role=tab/tablist・data-subtab・ID は従来どおり不変）。 */
 function renderSubTabs() {
   const bar = document.getElementById('exam-subtabs');
   if (!bar) return;
-  bar.innerHTML = visibleSubTabs().map(
-    (t) => `<button data-subtab="${t.id}" class="nav-item flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-soft hover-surface transition-all border border-transparent ${
-      t.id === examStore.sub ? 'border-accent bg-accent-soft text-accent-strong' : ''
-    }">
-        <i data-lucide="${t.icon}" class="w-4 h-4 ${t.id === 'view' ? 'text-info' : 'text-warning'}"></i>
+  const tabs = visibleSubTabs().map(
+    (t) => `<button type="button" data-subtab="${t.id}" role="tab" aria-selected="${t.id === examStore.sub}"
+        aria-controls="exam-panel-${t.id}" class="folder-tabs__btn text-xs">
+        <i data-lucide="${t.icon}" class="w-4 h-4"></i>
         <span>${t.label}</span>
       </button>`
-  ).join('') + (isKyomuUser()
+  ).join('');
+  const note = isKyomuUser()
     ? ''
-    : '<span class="px-3 py-2 text-[10px] text-muted">作成メニューは教務権限者のみ</span>');
+    : '<span class="folder-tabs__note text-[10px] text-muted">作成メニューは教務権限者のみ</span>';
+  bar.innerHTML = `
+    <button type="button" class="folder-tabs__nav" data-folder-nav="prev" aria-label="タブを左へスクロール" hidden><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+    <div class="folder-tabs__list" role="tablist" aria-label="考査サブタブ">${tabs}</div>
+    <button type="button" class="folder-tabs__nav" data-folder-nav="next" aria-label="タブを右へスクロール" hidden><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+    ${note}`;
   refreshLucideIcons();
+  setupFolderTabScroll(bar);
 }
 
 
@@ -127,8 +138,8 @@ export function initExamModule() {
 
   container.innerHTML = `
     <div id="exam-header-bar" class="bg-surface-strong p-4 rounded-xl border border-divider space-y-1"></div>
-    <div id="exam-subtabs" class="flex flex-wrap gap-2 bg-inset p-2 rounded-lg border border-divider"></div>
-    <div id="exam-panels" class="space-y-3">
+    <div id="exam-subtabs" class="folder-tabs"></div>
+    <div id="exam-panels" class="folder-tabs__panel space-y-3">
       ${SUB_TABS.map((t) => `<div id="exam-panel-${t.id}" class="exam-panel hidden space-y-3"></div>`).join('')}
     </div>
   `;
@@ -215,6 +226,9 @@ export async function loadExamData() {
     await loadBoard(examId);
     renderHeader();
     renderActivePanel();
+    // folder-tabs: 表示時（main.js がタブ活性化ごとに呼ぶ）にサブタブ帯を作り直し、
+    // 可視幅で chevron を再計測し活性タブを見える位置へ合わせる
+    renderSubTabs();
   } catch (err) {
     console.error('[Exam] board load failed', err);
     showToast(err.message || '考査データの取得に失敗しました', 'error');

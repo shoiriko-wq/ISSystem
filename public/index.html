@@ -391,6 +391,46 @@
       </div>
     </div>
 
+    <!-- ★ Webhook通知設定モーダル (systemadmin=ADMIN 限定。ツールバーの Webhook ボタンで開く) -->
+    <div id="bulletin-webhook-modal" class="modal-overlay hidden">
+      <div class="modal-card modal-card--wide">
+        <div class="modal-header">
+          <h3 class="modal-title"><i data-lucide="webhook" class="w-5 h-5 text-accent"></i> Webhook 通知設定</h3>
+          <button type="button" class="modal-close modal-close-x" aria-label="閉じる" title="閉じる"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <div class="modal-body">
+          <div class="space-y-4 text-xs">
+            <label class="flex items-center gap-2 text-xs text-soft">
+              <input type="checkbox" id="webhook-enabled" class="rounded border-main"> 新規投稿時に Webhook (HTTP POST) で通知する
+            </label>
+            <div>
+              <label class="block text-xs font-semibold text-soft mb-1">送信先 URL (https://)</label>
+              <input type="url" id="webhook-endpoint" class="input-field w-full p-2 text-xs rounded bg-surface border border-main text-main" placeholder="https://prod-XX.logic.azure.com/workflows/...">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-soft mb-1">ヘッダー (JSON オブジェクト・任意)</label>
+              <textarea id="webhook-headers" rows="2" class="input-field w-full p-2 text-xs font-mono rounded bg-surface border border-main text-main" placeholder='{"X-API-Key": "..."}'></textarea>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-soft mb-1">JSON テンプレート</label>
+              <textarea id="webhook-template" rows="10" class="input-field w-full p-2 text-xs font-mono rounded bg-surface border border-main text-main"></textarea>
+              <p class="mt-1 text-[10px] text-muted">プレースホルダー: {{title}} {{author}} {{targetDate}} {{content}} {{fileName}} {{fileBase64}} {{hasFile}}。既定は Power Automate の Adaptive Card 形式。</p>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-soft mb-1">タイムアウト (秒・1〜120)</label>
+              <input type="number" id="webhook-timeout" min="1" max="120" class="input-field w-32 p-2 text-xs rounded bg-surface border border-main text-main">
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="modal-close btn-secondary px-4 py-2 text-xs rounded bg-surface text-soft hover-surface-strong">閉じる</button>
+          <button type="button" id="webhook-btn-reset" class="btn-secondary px-4 py-2 text-xs rounded bg-surface text-soft hover-surface-strong">既定テンプレートへ戻す</button>
+          <button type="button" id="webhook-btn-test" class="btn-secondary px-4 py-2 text-xs rounded bg-surface text-soft hover-surface-strong">テスト送信</button>
+          <button type="button" id="webhook-btn-save" class="btn-primary px-4 py-2 text-xs rounded bg-accent text-main font-bold hover-primary">保存</button>
+        </div>
+      </div>
+    </div>
+
     <!-- ★ 天気詳細・防災情報モーダル (新規追加) -->
     <div id="weather-detail-modal" class="modal-overlay hidden">
       <div class="modal-card modal-card--wide">

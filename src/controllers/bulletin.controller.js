@@ -6,6 +6,7 @@
 import bulletinService from '../services/bulletin.service.js';
 import bulletinModel from '../models/bulletin.model.js';
 import { parseMultipart, extractFormParts, saveFileEntries } from '../services/upload.service.js';
+import { webhookService } from '../services/webhook.service.js';
 
 /**
  * 日ごと表示のキー ('today' / 'yesterday' / 'YYYY-MM-DD') を 'YYYY-MM-DD' (JST) に正規化する
@@ -130,6 +131,9 @@ export const bulletinController = {
         });
       }
 
+      // ★ Webhook 通知 (fire-and-forget・設定有効時のみ・例外は飲み込む)
+      webhookService.notifyBulletinCreated({ created, user: authorUser }).catch(() => {});
+
       return res.status(201).json({
         success: true,
         message: '掲示・回覧を新規投稿しました。',
@@ -161,6 +165,9 @@ export const bulletinController = {
           userName: authorUser.name || '教員'
         });
       }
+
+      // ★ Webhook 通知 (fire-and-forget・設定有効時のみ・例外は飲み込む)
+      webhookService.notifyBulletinCreated({ created, user: authorUser }).catch(() => {});
 
       return res.status(201).json({
         success: true,

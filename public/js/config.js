@@ -22,6 +22,9 @@ export const ENDPOINTS = {
     DETAIL: (id) => `/bulletins/${id}`,
     READ: (id) => `/bulletins/${id}/read`,
     REVISE_REQUEST: (id) => `/bulletins/${id}/revise-request`,
+    WEBHOOK_SETTINGS: '/bulletins/webhook/settings',
+    WEBHOOK_RESET_TEMPLATE: '/bulletins/webhook/settings/reset-template',
+    WEBHOOK_TEST: '/bulletins/webhook/settings/test',
   },
   CHAT: {
     CHANNELS: '/chat/channels',

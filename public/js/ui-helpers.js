@@ -15,6 +15,64 @@ export function refreshLucideIcons() {
 }
 
 /**
+ * フォルダ見出しタブの横スクロールヘルパー（folder-tabs コンポーネント。CSS は components.css 末尾）
+ * タブ一覧がはみ出した時（scrollWidth > clientWidth）だけ chevron ボタン
+ * （[data-folder-nav="prev"/"next"]）を表示し、スクロール端では disabled にする。
+ * window resize で再評価し、選択中タブ（[aria-selected="true"] / .active）を
+ * 見える位置へスクロールする。描き直し毎回呼ばれること（root が作り直される画面があるため）。
+ * @param {HTMLElement|null} root .folder-tabs 要素
+ */
+const folderTabRoots = new Set();
+if (typeof window !== 'undefined') {
+  window.addEventListener('resize', () => {
+    for (const root of folderTabRoots) {
+      if (!root.isConnected) { folderTabRoots.delete(root); continue; }
+      if (typeof root.__ftUpdate === 'function') root.__ftUpdate();
+    }
+  });
+}
+
+export function setupFolderTabScroll(root) {
+  if (!root) return;
+  const list = root.querySelector('.folder-tabs__list');
+  if (!list) return;
+  const prev = root.querySelector('[data-folder-nav="prev"]');
+  const next = root.querySelector('[data-folder-nav="next"]');
+
+  const update = () => {
+    const max = list.scrollWidth - list.clientWidth;
+    const overflowing = max > 1;
+    if (prev) prev.hidden = !overflowing || list.scrollLeft <= 1;
+    if (next) next.hidden = !overflowing || list.scrollLeft >= max - 1;
+  };
+  const revealActive = () => {
+    const active = list.querySelector('[aria-selected="true"], .active');
+    if (!active) return;
+    const lr = list.getBoundingClientRect();
+    const ar = active.getBoundingClientRect();
+    if (ar.left < lr.left - 1) list.scrollBy({ left: ar.left - lr.left - 6, behavior: 'smooth' });
+    else if (ar.right > lr.right + 1) list.scrollBy({ left: ar.right - lr.right + 6, behavior: 'smooth' });
+  };
+
+  root.__ftUpdate = update;
+  folderTabRoots.add(root);
+  if (!list.__ftBound) {
+    list.__ftBound = true;
+    list.addEventListener('scroll', update, { passive: true });
+  }
+  if (prev && !prev.__ftBound) {
+    prev.__ftBound = true;
+    prev.addEventListener('click', () => list.scrollBy({ left: -list.clientWidth * 0.7, behavior: 'smooth' }));
+  }
+  if (next && !next.__ftBound) {
+    next.__ftBound = true;
+    next.addEventListener('click', () => list.scrollBy({ left: list.clientWidth * 0.7, behavior: 'smooth' }));
+  }
+  update();
+  revealActive();
+}
+
+/**
  * ユーザーアバター（丸型アイコン）のHTML生成
  * avatar_url があれば画像、無ければ lucide user アイコンをフォールバックとして描画する。
  * @param {Object} opts

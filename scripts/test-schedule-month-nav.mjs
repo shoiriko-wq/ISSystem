@@ -8,8 +8,8 @@
  *       ‹ [年月] › を対称配置（同じ 32px ボタン + flex-1 text-center）にして中心を揃える。
  *       さらに「表示設定」ツールバーを撤廃し、ヘッダー最上段にタイトルバー（見出し＋「カテゴリ選択」
  *       トグル・行事追加・部署カテゴリ管理）を設け、部署チップ・サマリー・常設リセットは開閉可能な
- *       カテゴリ選択パネルへ移した。表示モード（カレンダー／1日一覧）はカレンダー枠内のタブ化（tablist、
- *       矢印キーで移動）。パネルを開閉・リセット表示の切替でカテゴリチップの位置は動かず、カレンダー枠だけが動く。
+ *       カテゴリ選択パネルへ移した。表示モード（カレンダー／1日一覧）はカレンダー枠の外側・直上のタブ化
+ *       （folder-tabs、tablist、矢印キーで移動、枠の天端の線に活性タブが座り込んで融合）。パネルを開閉・リセット表示の切替でカテゴリチップの位置は動かず、カレンダー枠だけが動く。
  *       （現在月へは年月选择メニュー内の「今月へ」で戻る）。
  * 検証: 1) ラベルが #sched-view-area 内（グリッドの直上） 2) ラベル中心 x = グリッド中心 x（±3px）
  *       3) ‹ › が左右対称（中心距離差 ±3px） 4) 見出し + aria-live、矢印に aria-label
@@ -184,7 +184,37 @@ const layout = await page.evaluate(() => {
     resetVisible: reset ? cs(reset).visibility === 'visible' : null,
     resetAriaHidden: reset ? reset.getAttribute('aria-hidden') : null,
     resetMinH: mh(reset),
-    calHasTabs: inF(calFrame, '#sched-mode-calendar') && inF(calFrame, '#sched-mode-list'),
+    calHasTabs: (() => {
+      const band = document.getElementById('sched-mode-tabs');
+      return !!band && !calFrame.contains(band)
+        && band.parentElement === calFrame.parentElement
+        && !!(band.nextElementSibling && band.nextElementSibling.id === 'sched-calendar-frame');
+    })(),
+    tabsAboveFrame: (() => {
+      const band = document.getElementById('sched-mode-tabs');
+      if (!band || !calFrame) return null;
+      return Math.round(band.getBoundingClientRect().bottom) <= Math.round(calFrame.getBoundingClientRect().top) + 3;
+    })(),
+    tabsLeftAligned: (() => {
+      const band = document.getElementById('sched-mode-tabs');
+      if (!band || !calFrame) return null;
+      return Math.round(band.getBoundingClientRect().left) - Math.round(calFrame.getBoundingClientRect().left);
+    })(),
+    chevronsSplit: (() => {
+      const band = document.getElementById('sched-mode-tabs');
+      if (!band) return null;
+      const list = band.querySelector('.folder-tabs__list');
+      const prev = band.querySelector('[data-folder-nav="prev"]');
+      const next = band.querySelector('[data-folder-nav="next"]');
+      return !!(list && prev && next)
+        && !!(prev.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING)
+        && !!(list.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING);
+    })(),
+    chevHidden: (() => {
+      const band = document.getElementById('sched-mode-tabs');
+      if (!band) return null;
+      return [...band.querySelectorAll('.folder-tabs__nav')].every((b) => b.hidden);
+    })(),
     tablistRole: calTab && calTab.parentElement ? calTab.parentElement.getAttribute('role') : null,
     calTabSelected: calTab ? calTab.getAttribute('aria-selected') : null,
     listTabSelected: listTab ? listTab.getAttribute('aria-selected') : null,
@@ -222,11 +252,16 @@ check('カテゴリチップ・サマリー・常設リセットはカテゴリ�
     && !layout.panelHasGrid && !layout.calHasChips,
   { panelHasChips: layout.panelHasChips, panelHasSummary: layout.panelHasSummary, panelHasReset: layout.panelHasReset,
     chipCount: layout.chipCount, calHasChips: layout.calHasChips });
-check('表示モードタブ（カレンダー／1日一覧）はカレンダー枠内の tablist・カレンダーが aria-selected、タブ高 2.3rem(36px) 以上',
-  layout.calHasTabs && layout.tablistRole === 'tablist' && layout.calTabSelected === 'true' && layout.listTabSelected === 'false'
+check('表示モードタブ（カレンダー／1日一覧）はカレンダー枠の外側・直上の tablist（枠に嵌入しない）・帯の左端は枠の左端と揃う（±2px）・カレンダーが aria-selected・タブ高 2.3rem(36px) 以上',
+  layout.calHasTabs && layout.tabsAboveFrame === true && Math.abs(layout.tabsLeftAligned) <= 2
+    && layout.tablistRole === 'tablist' && layout.calTabSelected === 'true' && layout.listTabSelected === 'false'
     && layout.calHasLabel && layout.calHasGrid && layout.tabMinH >= 36,
-  { calHasTabs: layout.calHasTabs, tablistRole: layout.tablistRole, calTabSelected: layout.calTabSelected,
+  { calHasTabs: layout.calHasTabs, tabsAboveFrame: layout.tabsAboveFrame, tabsLeftAligned: layout.tabsLeftAligned,
+    tablistRole: layout.tablistRole, calTabSelected: layout.calTabSelected,
     listTabSelected: layout.listTabSelected, tabMinH: layout.tabMinH });
+check('chevron は prev=左／next=右の split 配置（DOM 順 prev→list→next）で、2タブが収まるため両とも非表示',
+  layout.chevronsSplit === true && layout.chevHidden === true,
+  { chevronsSplit: layout.chevronsSplit, chevHidden: layout.chevHidden });
 check('「全選択に戻す」は全選択中でも DOM に常設（visibility:hidden + aria-hidden、高さ 1.7rem(27px) 以上）',
   layout.resetExists && layout.resetVisible === false && layout.resetAriaHidden === 'true' && layout.resetMinH >= 27,
   { resetExists: layout.resetExists, resetVisible: layout.resetVisible, resetAriaHidden: layout.resetAriaHidden, resetMinH: layout.resetMinH });
@@ -491,7 +526,7 @@ log('list-nav', { labelCenter: lst.labelCenter, listCenter: lst.listCenter, area
 check('1日一覧モードでもラベル中心は表示部の中心 x と一致（±3px）',
   Math.abs(lst.labelCenter - (lst.listCenter !== null ? lst.listCenter : lst.areaCenter)) <= 3 && lst.labelInArea,
   { labelCenter: lst.labelCenter, listCenter: lst.listCenter, areaCenter: lst.areaCenter, labelInArea: lst.labelInArea });
-check('1日一覧モードでは一覧容器がカレンダー枠内に入り、表示モードタブはカレンダー枠内の tablist に残る',
+check('1日一覧モードでは一覧容器がカレンダー枠内に入り、表示モードタブは枠外・直上の tablist に残る',
   lst.listInCalFrame === true && lst.labelInArea, { listInCalFrame: lst.listInCalFrame, labelInArea: lst.labelInArea });
 
 // ★ 键盘操作：ラベル Enter で開く→月ボタン間を ←→ で移動→Enter で决定→Esc で閉じラベルへ

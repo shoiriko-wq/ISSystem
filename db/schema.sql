@@ -1526,3 +1526,29 @@ VALUES
 ON CONFLICT (code) DO NOTHING;
 
 SELECT setval(pg_get_serial_sequence('facility_categories', 'id'), (SELECT MAX(id) FROM facility_categories));
+
+-- ==========================================
+-- 掲示 Webhook 通知設定（単一行・id=1。systemadmin=ADMIN 限定編集）
+-- 既定テンプレート = Power Automate Adaptive Card (message + attachments) 形式
+-- ==========================================
+CREATE TABLE IF NOT EXISTS bulletin_webhook_settings (
+  id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  endpoint_url TEXT,
+  headers_json TEXT,
+  payload_template TEXT NOT NULL,
+  timeout_seconds INTEGER NOT NULL DEFAULT 8,
+  updated_by TEXT,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+INSERT INTO bulletin_webhook_settings (id, enabled, endpoint_url, headers_json, payload_template, timeout_seconds)
+VALUES (
+  1,
+  FALSE,
+  NULL,
+  NULL,
+  '{"type":"message","attachments":[{"contentType":"application/vnd.microsoft.card.adaptive","content":{"type":"AdaptiveCard","version":"1.4","body":[{"type":"TextBlock","text":"{{title}}","weight":"Bolder","size":"Medium","wrap":true},{"type":"TextBlock","text":"{{content}}","wrap":true},{"type":"FactSet","facts":[{"title":"投稿者","value":"{{author}}"},{"title":"対象日","value":"{{targetDate}}"}]}],"$schema":"http://adaptivecards.io/schemas/adaptive-card.json"}}]}',
+  8
+)
+ON CONFLICT (id) DO NOTHING;

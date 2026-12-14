@@ -16,6 +16,7 @@ import {
 
 import authController from '../controllers/auth.controller.js';
 import bulletinController from '../controllers/bulletin.controller.js';
+import webhookController from '../controllers/webhook.controller.js';
 import chatController from '../controllers/chat.controller.js';
 import facilityController from '../controllers/facility.controller.js';
 
@@ -131,6 +132,12 @@ router.post('/bulletins/upload', authenticateToken, safe(bulletinController?.cre
 router.get('/bulletins/attachments/:attachmentId', authenticateToken, safe(bulletinController?.downloadBulletinAttachment));
 router.delete('/bulletins/attachments/:attachmentId', authenticateToken, safe(bulletinController?.deleteBulletinAttachment));
 router.post('/bulletins/:id/attachments', authenticateToken, safe(bulletinController?.addAttachmentsToBulletin));
+
+// 掲示 Webhook 通知設定（systemadmin=ADMIN 限定。/:id より先に登録）
+router.get('/bulletins/webhook/settings', authenticateToken, requireAdminRole, safe(webhookController?.getSettings));
+router.put('/bulletins/webhook/settings', authenticateToken, requireAdminRole, safe(webhookController?.updateSettings));
+router.post('/bulletins/webhook/settings/reset-template', authenticateToken, requireAdminRole, safe(webhookController?.resetTemplate));
+router.post('/bulletins/webhook/settings/test', authenticateToken, requireAdminRole, safe(webhookController?.testSend));
 
 router.get('/bulletins', authenticateToken, safe(bulletinController?.getBulletins));
 router.get('/bulletins/:id', authenticateToken, safe(bulletinController?.getBulletinDetail));
