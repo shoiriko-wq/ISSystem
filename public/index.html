@@ -288,11 +288,10 @@
         <div id="view-approval" class="tab-view hidden space-y-4">
           <!-- 簡易承認カード（承認・確認・出欠・アンケート） -->
           <section id="cards-section" class="space-y-3">
-            <!-- ★ ヘッダータイトルバー（施設予約・メール・職員掲示板と同一の形: bg-surface-strong p-3 rounded-xl border border-divider + h2 text-base font-bold）。件数はタイトルの右（#cards-count）、作成ボタンはバーの右端 -->
+            <!-- ★ ヘッダータイトルバー（施設予約・メール・職員掲示板と同一の形: bg-surface-strong p-3 rounded-xl border border-divider + h2 text-base font-bold）。件数表示（全N件／未回答N件）は撤廃済み（2026-12-16・ユーザー指示）。作成ボタンはバーの右端 -->
             <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-surface-strong p-3 rounded-xl border border-divider">
               <h2 class="text-base font-bold text-main flex items-center gap-2 shrink-0">
-                <i data-lucide="check-square" class="w-4 h-4 text-warning"></i> 簡易承認カード
-                <span id="cards-count" class="text-xs text-muted font-mono">0件</span>
+                <i data-lucide="check-square" class="w-4 h-4 text-warning"></i> 簡易承認
               </h2>
               <div class="flex items-center gap-2 w-full sm:w-auto justify-end flex-wrap">
                 <button id="card-create-btn" type="button" title="新しいカードを作る" class="btn-primary py-1.5 px-3 text-xs font-bold flex items-center gap-1.5">
@@ -302,14 +301,14 @@
             </div>
 
             <div id="cards-filter-bar" class="flex flex-wrap items-center gap-2 text-xs">
-              <button data-card-filter="ALL" class="card-filter-btn px-3 py-1.5 rounded-lg border font-semibold bg-surface text-main border-main" type="button">すべて</button>
-              <button data-card-filter="APPROVAL" class="card-filter-btn px-3 py-1.5 rounded-lg border font-semibold bg-surface-strong text-muted border-divider hover-text-main" type="button">承認</button>
-              <button data-card-filter="ACKNOWLEDGE" class="card-filter-btn px-3 py-1.5 rounded-lg border font-semibold bg-surface-strong text-muted border-divider hover-text-main" type="button">確認</button>
-              <button data-card-filter="ATTENDANCE" class="card-filter-btn px-3 py-1.5 rounded-lg border font-semibold bg-surface-strong text-muted border-divider hover-text-main" type="button">出欠</button>
-              <button data-card-filter="SURVEY" class="card-filter-btn px-3 py-1.5 rounded-lg border font-semibold bg-surface-strong text-muted border-divider hover-text-main" type="button">アンケート</button>
-              <button data-card-filter="MY_PENDING" class="card-filter-btn px-3 py-1.5 rounded-lg border font-semibold bg-surface-strong text-muted border-divider hover-text-main" type="button">自分が未回答</button>
-              <button data-card-filter="MY_CREATED" class="card-filter-btn px-3 py-1.5 rounded-lg border font-semibold bg-surface-strong text-muted border-divider hover-text-main" type="button">自分の起案</button>
-              <button data-card-filter="DISMISSED" class="card-filter-btn px-3 py-1.5 rounded-lg border font-semibold bg-surface-strong text-muted border-divider hover-text-main" type="button">処理済み</button>
+              <button data-card-filter="ALL" class="card-filter-btn card-filter-btn-selected px-3 py-1.5 rounded-full border bg-accent-soft text-accent-strong border-accent transition-all" type="button">すべて</button>
+              <button data-card-filter="APPROVAL" class="card-filter-btn card-filter-btn-unselected px-3 py-1.5 rounded-full border bg-surface text-muted border-main transition-all" type="button">承認</button>
+              <button data-card-filter="ACKNOWLEDGE" class="card-filter-btn card-filter-btn-unselected px-3 py-1.5 rounded-full border bg-surface text-muted border-main transition-all" type="button">確認</button>
+              <button data-card-filter="ATTENDANCE" class="card-filter-btn card-filter-btn-unselected px-3 py-1.5 rounded-full border bg-surface text-muted border-main transition-all" type="button">出欠</button>
+              <button data-card-filter="SURVEY" class="card-filter-btn card-filter-btn-unselected px-3 py-1.5 rounded-full border bg-surface text-muted border-main transition-all" type="button">アンケート</button>
+              <button data-card-filter="MY_PENDING" class="card-filter-btn card-filter-btn-unselected px-3 py-1.5 rounded-full border bg-surface text-muted border-main transition-all" type="button">自分が未回答</button>
+              <button data-card-filter="MY_CREATED" class="card-filter-btn card-filter-btn-unselected px-3 py-1.5 rounded-full border bg-surface text-muted border-main transition-all" type="button">自分の起案</button>
+              <button data-card-filter="DISMISSED" class="card-filter-btn card-filter-btn-unselected px-3 py-1.5 rounded-full border bg-surface text-muted border-main transition-all" type="button">処理済み</button>
             </div>
 
             <div id="cards-list" class="dash-news-list"></div>
@@ -360,9 +359,9 @@
               <div>
                 <label class="block text-xs font-semibold text-soft mb-1">添付ファイル <span class="text-muted font-normal">(最大10件 / 1件10MB)</span></label>
                 <input type="file" id="bulletin-files" multiple
-                       accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.md,.csv,.zip,.kgs,.kgme"
+                       accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.png,.jpg,.jpeg,.gif,.webp,.zip,.mp3,.m4a,.wav,.mp4"
                        class="w-full text-[11px] text-soft border border-dashed border-main rounded-lg bg-surface-strong p-3 file-btn hover-border-accent">
-                <p class="mt-1 text-[10px] text-muted">対応形式: PDF・画像(png/jpg/gif/webp)・テキスト(txt/md/csv)・圧縮(zip)・KAGOSHIMA EDU(.kgs/.kgme)</p>
+                <p class="mt-1 text-[10px] text-muted">対応形式: PDF・Word(.doc/.docx)・Excel(.xls/.xlsx)・PowerPoint(.ppt/.pptx)・テキスト(txt/md/csv)・画像(png/jpg/jpeg/gif/webp)・圧縮(zip)・音声(mp3/m4a/wav)・映像(mp4)</p>
                 <ul id="bulletin-files-list" class="mt-2 space-y-1 text-[11px] text-soft"></ul>
               </div>
             </div>
@@ -1023,6 +1022,7 @@
           </div>
           <div>
             <label for="absence-user-select" class="block text-[10px] text-muted mb-1">対象教員</label>
+            <input type="text" id="absence-user-search" class="input-field py-1.5 text-xs w-full mb-1" placeholder="名前で検索" aria-label="名前で検索" autocomplete="off">
             <select id="absence-user-select" class="input-field py-1.5 text-xs w-full"></select>
           </div>
         </div>
@@ -1051,6 +1051,7 @@
         <div class="modal-body">
           <div>
             <label class="block text-xs font-semibold text-soft mb-1" for="seat-input-user">座席に配置するユーザ（空欄でクリア）</label>
+            <input type="text" id="seat-user-search" class="input-field w-full p-2 text-xs rounded bg-surface border border-main text-main mb-1.5" placeholder="名前で検索" aria-label="名前で検索" autocomplete="off">
             <select id="seat-input-user" class="input-field w-full p-2 text-xs rounded bg-surface border border-main text-main">
               <option value="">設定なし（席を空にする）</option>
             </select>
@@ -1113,6 +1114,7 @@
               </div>
               <div>
                 <label class="block text-xs font-semibold text-soft mb-1" for="card-target-list">送信対象</label>
+                <input type="text" id="card-target-search" class="input-field w-full p-2 text-xs rounded bg-surface border border-main text-main mb-1.5" placeholder="名前で検索" aria-label="名前で検索" autocomplete="off">
                 <div id="card-target-list" class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-40 overflow-y-auto p-2 bg-surface-strong rounded border border-divider" title="チェックした人に送ります"></div>
               </div>
             </div>
@@ -1159,6 +1161,8 @@
           <button id="card-dismiss-btn" type="button" title="自分の一覧からこのカードを隠す（処理済み）" class="btn-secondary px-4 py-2 text-xs rounded bg-surface text-soft hover-surface-strong flex items-center gap-1.5 hidden">
             <i data-lucide="archive" class="w-4 h-4"></i> <span id="card-dismiss-label">処理済み（一覧から隠す）</span>
           </button>
+          <!-- ★ 回答CSVダウンロード（起案者だけ・回答1件以上で表示。回答者のIDは載せない。cards.module.js の downloadResponsesCsv() が組み立てる） -->
+          <button id="card-csv-btn" type="button" title="回答をCSVダウンロード（氏名・回答・コメント・回答日時。回答者のIDは載せない）" class="btn-secondary px-4 py-2 text-xs rounded bg-surface text-soft hover-surface-strong flex items-center gap-1.5 hidden"><i data-lucide="download" class="w-4 h-4"></i> CSVダウンロード</button>
           <button type="button" class="modal-close btn-secondary px-4 py-2 text-xs rounded bg-surface text-soft hover-surface-strong">閉じる</button>
         </div>
       </div>

@@ -195,14 +195,19 @@ export function registerChatSocketHandlers(io, socket) {
    * event: 'chat:typing_start'
    */
   socket.on('chat:typing_start', async (channelId) => {
-    const safeChannelId = sanitizeSocketString(channelId, 64);
-    if (!safeChannelId) return;
-    if (!(await canAccessChannel(safeChannelId))) return;
-    socket.to(`chat:channel:${safeChannelId}`).emit('chat:user_typing', {
-      channelId: safeChannelId,
-      user: { id: user.id, name: user.name },
-      isTyping: true,
-    });
+    // 2026-12-16 堅牢性: DB 失敗などを捕捉し未処理 rejection（システム停止）を防ぐ
+    try {
+      const safeChannelId = sanitizeSocketString(channelId, 64);
+      if (!safeChannelId) return;
+      if (!(await canAccessChannel(safeChannelId))) return;
+      socket.to(`chat:channel:${safeChannelId}`).emit('chat:user_typing', {
+        channelId: safeChannelId,
+        user: { id: user.id, name: user.name },
+        isTyping: true,
+      });
+    } catch (err) {
+      console.warn('[Chat Socket] typing_start 処理に失敗:', err.message);
+    }
   });
 
   /**
@@ -210,14 +215,19 @@ export function registerChatSocketHandlers(io, socket) {
    * event: 'chat:typing_stop'
    */
   socket.on('chat:typing_stop', async (channelId) => {
-    const safeChannelId = sanitizeSocketString(channelId, 64);
-    if (!safeChannelId) return;
-    if (!(await canAccessChannel(safeChannelId))) return;
-    socket.to(`chat:channel:${safeChannelId}`).emit('chat:user_typing', {
-      channelId: safeChannelId,
-      user: { id: user.id, name: user.name },
-      isTyping: false,
-    });
+    // 2026-12-16 堅牢性: DB 失敗などを捕捉し未処理 rejection（システム停止）を防ぐ
+    try {
+      const safeChannelId = sanitizeSocketString(channelId, 64);
+      if (!safeChannelId) return;
+      if (!(await canAccessChannel(safeChannelId))) return;
+      socket.to(`chat:channel:${safeChannelId}`).emit('chat:user_typing', {
+        channelId: safeChannelId,
+        user: { id: user.id, name: user.name },
+        isTyping: false,
+      });
+    } catch (err) {
+      console.warn('[Chat Socket] typing_stop 処理に失敗:', err.message);
+    }
   });
 
   /**

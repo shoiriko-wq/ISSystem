@@ -70,7 +70,7 @@ const geom = await page.evaluate(() => {
     todayBtnExists: !!document.getElementById('facility-btn-today'),
     calExists: !!cal,
     calHidden: cal ? cal.classList.contains('hidden') : null,
-    hintEl: cs(document.querySelector('#view-facility .card span.text-muted')).fontSize,
+    hintEl: null,
     contMaxH: cs(cont).maxHeight,
     contOverflowY: cs(cont).overflowY,
     headerPos: cs(header).position,
@@ -79,11 +79,11 @@ const geom = await page.evaluate(() => {
   };
 });
 log('facility-geom', geom);
-check('ヘッダーの操作群（日付読み上げ・日付ナビ・新規予約・施設管理）の高さが 2.4rem(42px) で揃い、日付読み上げは 5.4rem(95px) 幅・1.02rem(17.85px) 文字、新規予約も同じ文字、時間ラベル・説明文も 1.0rem(17.5px) 文字',
+check('ヘッダーの操作群（日付読み上げ・日付ナビ・新規予約・施設管理）の高さが 2.4rem(42px) で揃い、日付読み上げは 5.4rem(95px) 幅・1.02rem(17.85px) 文字、新規予約も同じ文字、時間ラベルは 1.0rem(17.5px) 文字（常設説明文は撤廃済み）',
   geom.readoutH === 42 && geom.readoutW === 95 && geom.prevH === 42 && geom.prevW === 42
   && geom.nextH === 42 && geom.nextW === 42 && geom.createH === 42 && geom.manageH === 42
   && geom.groupH === 42 && geom.readoutFs === '17.85px' && geom.createFs === '17.85px'
-  && geom.headerLabelFs === '17.5px' && geom.hintEl === '17.5px', geom);
+  && geom.headerLabelFs === '17.5px', geom);
 check('日付読み上げは MM/DD (曜) 表記で aria-controls がミニカレンダー、aria-expanded=false、‹ [日付読み上げ] › を囲むグループが 2px 実線枠（border-main）',
   /^\d{2}\/\d{2} \([日月火水木金土]\)$/.test(geom.readoutText)
   && geom.readoutControls === 'facility-mini-cal' && geom.readoutExpanded === 'false'
@@ -118,17 +118,14 @@ for (const theme of THEMES) {
     const ratio = (a, b) => { const la = L(a), lb = L(b); const hi = Math.max(la, lb), lo = Math.min(la, lb); return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100; };
     const header = document.getElementById('facility-time-header');
     const label = header.querySelector('[style*="left"]');
-    const hint = document.querySelector('#view-facility .card span.text-muted');
     const title = document.querySelector('#view-facility h2');
-    const cardBg = cs(document.querySelector('#view-facility .card')).backgroundColor;
     const stripBg = cs(title.closest('div')).backgroundColor;
     return {
       timeLabel: ratio(cs(label).color, cs(header).backgroundColor),
-      hint: ratio(cs(hint).color, cardBg),
       titleOnStrip: ratio(cs(title).color, stripBg),
     };
   });
-  const ok = c.timeLabel >= 4.5 && c.hint >= 4.5 && c.titleOnStrip >= 4.5;
+  const ok = c.timeLabel >= 4.5 && c.titleOnStrip >= 4.5;
   log(`contrast:${theme}`, c);
   check(`${theme} では時間ラベル・ヘッダーテキストがコントラスト AA (4.5:1)`, ok, c);
 }

@@ -54,7 +54,7 @@
 .dashboard-grid {
   display: grid;
   grid-template-columns: repeat(1, minmax(0, 1fr));
-  gap: 1.25rem;
+  gap: 1rem;
 }
 
 @media (min-width: 1024px) {
@@ -139,19 +139,24 @@
   background-color: var(--bg-main);
 }
 
-/* 7.1 Bulletin マスタ・ディテール分割（左=タイトル列は画面幅に応じて広がる、右=全文ペインが余り。ヘッダー・日付ナビ・検索バー分を引く） */
+/* 7.1 Bulletin マスタ・ディテール分割（左=タイトル列は画面幅に応じて広がる、右=全文ペインが余り）。
+   高さの基準: ≥768px は #view-bulletin を height:100% の flex-col（main は flex-1 min-h-0 の決まった高さ）にし、
+   .bulletin-split は flex:1 で残りを充足 → 旧ハードコード calc(100vh - 15/16rem) と下部の死区（実測 67.75px）を廃止。
+   上下の余白 = main padding（md 以上 1.5rem ずつ）で等しくなり、ツールバー折り返し・ミニカレンダー開閉にも自動追従する */
 .bulletin-split {
   display: flex;
   flex-direction: row;
   align-items: stretch;
-  gap: 0.9rem;
-  height: calc(100vh - 15rem);
+  gap: 1rem; /* カード・面板間の隙間はダッシュボード（.dashboard-grid gap 1rem）と統一 */
   min-height: 340px;
 }
 
-/* main の余白は p-4 (1rem) / md:p-6 (1.5rem)。ツールバー・ミニカレンダー・検索バー分を引く */
 @media (min-width: 768px) {
-  .bulletin-split { height: calc(100vh - 16rem); }
+  #view-bulletin { height: 100%; display: flex; flex-direction: column; }
+  .bulletin-split { flex: 1 1 auto; }
+  /* flex では隣接 margin が合成されない: ツールバーの mb-4 (17.5px) が隙間を確保済みなので
+     space-y-4 の margin-top を 0 にして二重化（17.5px→35px）を防ぐ */
+  #view-bulletin > .bulletin-split { margin-top: 0; }
 }
 
 /* 左列（タイトル列表。幅は画面に応じて広がる — 床 16rem、画面幅の 26%、上限 24rem）。
@@ -210,6 +215,18 @@
   .bulletin-title-pane { flex: 1 1 auto; width: 100%; }
   .bulletin-detail-pane { flex: 1 1 auto; width: 100%; }
   #bulletin-list-container { max-height: 40vh; }
+}
+
+/* 7.2 メールボックス域の高さ基準（2026-12-16・v3.2.2追加35）: ≥1024px（lg・grid が2列になる幅）で
+   #view-mail を height:100% の flex-col、#mail-box-area とその grid が flex:1 で残りを充足 →
+   職員掲示板と同じ flex-fill。下部のタイトル列表枠と本文枠は同じ高さに引き伸ばされ、下部死区ゼロ
+   （上下余白 = main padding）。1024px 未満は縦 stacking・コンテンツ驱动の高さ（従来どおり）。
+   枠間の隙間はテンプレの mb-4/space-y-4（1rem）でダッシュボード基準と統一 */
+@media (min-width: 1024px) {
+  #view-mail { height: 100%; display: flex; flex-direction: column; }
+  #mail-box-area { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+  #mail-box-area > .grid { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  #mail-box-area > .grid > .card { min-height: 0; }
 }
 
 /* 5. Matrix & Engine Layouts (Seating & Exam Matrix) */
@@ -520,17 +537,20 @@
   /* 右余白は収納時とせり出し時で同一（sidebar 0.2rem=3.5 / nav 0.5rem=8.75 /
      行 0.2rem=3.5）。nav の右余白はホバーリングのリング(5)+スライド(3)を
      nav の overflow で見切れさせないための余白。 */
-  /* 左余白は標準 4.2rem(73.5px)。テーマ設定でコンパクトへ縮めると rem の余白が収納
-     サイドバーの幅（px 锚＝67.25px×係数）より短くなりコンテンツがバーに重なるため、
-     max() でバー幅を下側 bounds に固定する（標準・大きめ・拡大は rem 余白が勝つ＝実測不変）。 */
+  /* 左余白＝収納サイドバー幅（px 锚 67.25px×係数）＋右余白と同じ 1.5rem（md:p-6）。
+     左の見た目の隙間（バー右端からコンテンツまで）が右余白と一致し左右均等になる
+     （標準 67.25+26.25=93.5px・コンパクト 60.525+23.625=84.15px・拡大 80.7+31.5=112.2px）。
+     余白を縮めると rem の方がバー幅より短くなりコンテンツがバーに重なるため、
+     サイドバー幅を足し込みで下側 bounds を担保する。 */
   main {
-    padding-left: max(4.2rem, calc(67.25px * var(--size-scale, 1))) !important;
+    padding-left: calc(67.25px * var(--size-scale, 1) + 1.5rem) !important;
   }
 
   /* 広幅画面 (≥1100px): サイドバーせり出しに main が追従し、コンテンツ幅をせり出し幅分
      狭めて重なりを無くす。main は #app-body を全幅で占め、padding-left が収納幅
-     4.2rem(73.5px) → せり出し幅 16.3rem(285.25px) へ変化し、コンテンツ左端がせり出し
-     サイドバーの右端ちょうどに着地する（オーバーレイなし）。トランジションは sidebar
+     calc(67.25px+1.5rem)=93.5px → せり出し追従 calc(16.3rem + 1.5rem)=311.5px へ変化し、
+     コンテンツ左端がせり出しサイドバーの右端より右（オーバーレイなし・左の隙間は
+     右余白と同じ 1.5rem で左右均等）。トランジションは sidebar
      のスライド (0.22s・同一イージング) と同期。
      狭幅 (768–1099px) はオーバーレイ維持（main は動かず、画面が崩れない）。
      JS 管理の is-hover/is-focus とネイティブ :hover のいずれも :has() で捕捉する
@@ -542,7 +562,7 @@
     #app-body:has(.app-sidebar:hover) main,
     #app-body:has(.app-sidebar.is-hover) main,
     #app-body:has(.app-sidebar.is-focus) main {
-      padding-left: 16.3rem !important;
+      padding-left: calc(16.3rem + 1.5rem) !important;
     }
   }
 }

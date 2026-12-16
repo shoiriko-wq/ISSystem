@@ -78,8 +78,8 @@ const snapshot = (page) => page.evaluate(() => {
     catChips: [...document.querySelectorAll('#facility-cat-chip-row .facility-cat-chip')].map((b) => b.getAttribute('data-facility-category')),
     catChipLabels: [...document.querySelectorAll('#facility-cat-chip-row .facility-cat-chip')].map((b) => b.textContent.replace(/\s+/g, ' ').trim()),
     catChipSelected: [...document.querySelectorAll('#facility-cat-chip-row .facility-cat-chip-selected')].map((b) => b.getAttribute('data-facility-category')),
-    catChipCounts: Object.fromEntries([...document.querySelectorAll('#facility-cat-chip-row .facility-cat-chip')]
-      .map((b) => [b.getAttribute('data-facility-category'), Number((b.querySelector('.font-mono')?.textContent || '0').trim())])),
+    catChipCounts: [...document.querySelectorAll('#facility-cat-chip-row .facility-cat-chip')]
+      .filter((b) => b.querySelector('.font-mono') !== null || /\d/.test(b.textContent)).length,
     hasCatAdminBtn: !!document.getElementById('facility-cat-admin-btn'),
     hasCatAdminSection: !!document.querySelector('#facility-master-modal #facility-cat-admin-section'),
     catRowCodes: [...document.querySelectorAll('#facility-cat-list .facility-cat-row')].map((r) => r.getAttribute('data-facility-category-code')),
@@ -519,13 +519,9 @@ check('選択チップは实心枠・太字700・accent ring 2px・bg accent-sof
 check('未選択チップは薄色(opacity 0.85)・font-weight 500・bg bg-surface・枠 border-main・文字 text-main（readability の !important で枠は实心 2px）',
   unselChips.length >= 10 && unselChips.every((c) => chipUnselectedOk(c, base.cssVars)),
   { unsel: unselChips.slice(0, 1), vars: base.cssVars });
-const facRowsBase = (await apiFetch(kyomu, 'GET', '/facilities')).json?.facilities
-  || (await apiFetch(kyomu, 'GET', '/facilities')).json?.data || [];
-const roomCatCount = facRowsBase.filter((f) => String(f.category).toUpperCase() === 'ROOM').length;
-check('チップの件数数字は API の施設数と一致（すべて = 全施設・ROOM = 教室の施設数）',
-  base.catChipCounts[''] === facRowsBase.length && base.catChipCounts['ROOM'] === roomCatCount,
-  { chipAll: base.catChipCounts[''], apiAll: facRowsBase.length,
-    chipRoom: base.catChipCounts['ROOM'], apiRoom: roomCatCount });
+check('チップは名称のみ（件数数字の表示は撤廃済み・数字を含まない）',
+  base.catChipCounts === 0,
+  { chipsWithNumbers: base.catChipCounts, labels: base.catChipLabels });
 check('チップ順は ADMIN 一覧（sort_order）の code 順と一致',
   base.catChips.length === adminBase.catRowCodes.length + 1
   && base.catChips.slice(1).join(',') === adminBase.catRowCodes.join(','),
@@ -575,7 +571,9 @@ check('code は日本語名のみから CAT_n を自動採番・削除ボタン�
   { code: newCatCode, catSeries, labels: adminAfterAdd.catChipLabels.slice(-2) });
 
 // ---- カテゴリタブでタイムライン行を絞り込む ----
-const roomCount = kyomuAfterAdd.catChipCounts['ROOM'];
+const roomFacRows = (await apiFetch(kyomu, 'GET', '/facilities')).json?.facilities
+  || (await apiFetch(kyomu, 'GET', '/facilities')).json?.data || [];
+const roomCount = roomFacRows.filter((f) => String(f.category).toUpperCase() === 'ROOM').length;
 const pickRoom = await clickCatChip(kyomu, 'ROOM');
 await sleep(800);
 const kyomuRoom = await snapshot(kyomu);

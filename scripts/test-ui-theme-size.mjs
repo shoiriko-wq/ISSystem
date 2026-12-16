@@ -10,7 +10,8 @@
  *     余白・アイコン・カード・ボタン・h2 が一起に伸縮）。標準 = 17.5px（UI十条の寸法は標準で実測）。
  *     px 直書きの锚（収納サイドバー 67.25px・未読バッヂ・共有リンク見出し 17.5px・未読メール行 74px・
  *     未読マーカ 14px）は CSS 変数 --size-scale と同一係数で伸縮する（calc(px * var(--size-scale))）。
- *     main の左余白は max(4.2rem, 67.25px×係数) ＝コンパクトでもコンテンツは収納バーに重ならない。
+ *     main の左余白は calc(67.25px×係数 + 1.5rem)＝収納バー幅＋右余白と同じ 1.5rem なので
+ *     左の見た目の隙間が右余白と一致（左右均等）し、コンパクトでもコンテンツはバーに重ならない。
  *  4. 選択は自動保存（localStorage is_system_size_preference_v1・is_system_theme_preference_v251）。
  *     ページ読み込み時（initThemeManager）に保存値を適用し、リロード後も効く。
  *     サイズを変えても配色はそのまま、配色を変えてもサイズはそのまま。
@@ -249,12 +250,12 @@ const p0 = await probeCss();
 const e0 = await extras();
 check('標準（既定）: html font-size 17.5px・--size-scale 1・クラス ui-size-standard・data-ui-size standard',
   g0.rootFs === 17.5 && g0.scale === '1' && g0.sizeClass === 'ui-size-standard' && g0.dataUiSize === 'standard', g0);
-check('標準（既定）: px 锚は UI十条の実測寸法（収納バー 67.25px・共有リンク見出し 17.5px・未読マーカ 14px・未読メール行 74px・main 左余白 73.5px・ヘッダー h-16 70px・h2 31.5px＝1.8rem・タイル svg 26.25px＝1.5rem）',
+check('標準（既定）: px 锚は UI十条の実測寸法（収納バー 67.25px・共有リンク見出し 17.5px・未読マーカ 14px・未読メール行 74px・main 左余白 93.5px・ヘッダー h-16 70px・h2 31.5px＝1.8rem・タイル svg 26.25px＝1.5rem）',
   near(g0.sidebarW, 67.25) && near(p0.newsTitleFs, 17.5) && near(p0.markerFs, 14) && near(p0.mailItemH, 74) &&
-  near(g0.mainPadLeft, 73.5) && near(g0.headerH, 4 * g0.rootFs, 1.5) && near(g0.h2Fs, 1.8 * g0.rootFs, 1) &&
+  near(g0.mainPadLeft, 93.5) && near(g0.headerH, 4 * g0.rootFs, 1.5) && near(g0.h2Fs, 1.8 * g0.rootFs, 1) &&
   near(e0.tileW, 1.5 * g0.rootFs, 1),
   { ...g0, ...p0, ...e0 });
-check('標準（既定）: コンテンツ左端（main の padding-left 73.5px）は収納バー右端（67.25px）より右（重ならない）',
+check('標準（既定）: コンテンツ左端（main の padding-left 93.5px）は収納バー右端（67.25px）より右（重ならない・左の隙間 26.25px＝右余白と均等）',
   e0.dashLeft >= e0.sidebarRight - 0.5 && near(e0.dashLeft, g0.mainPadLeft, 1),
   { dashLeft: e0.dashLeft, sidebarRight: e0.sidebarRight, mainPadLeft: g0.mainPadLeft });
 
@@ -304,8 +305,8 @@ check('コンパクト: px 锚は 0.9 倍（収納バー 60.525px・共有リン
   near(g1.sidebarW, 60.525) && near(p1.newsTitleFs, 15.75) && near(p1.markerFs, 12.6) && near(p1.mailItemH, 66.6) &&
   near(g1.headerH, 4 * 15.75, 1.5) && near(g1.h2Fs, 1.8 * 15.75, 1) && near(e1.tileW, 1.5 * 15.75, 1),
   { sidebarW: g1.sidebarW, newsTitleFs: p1.newsTitleFs, markerFs: p1.markerFs, mailItemH: p1.mailItemH, headerH: g1.headerH, h2Fs: g1.h2Fs, tileW: e1.tileW });
-check('コンパクト: main 左余白は max(4.2rem, 67.25px×0.9)=66.15px でコンテンツ左端は収納バー右端（60.525px）より右（重ならない）',
-  near(g1.mainPadLeft, 66.15) && e1.dashLeft >= e1.sidebarRight - 0.5,
+check('コンパクト: main 左余白は calc(67.25px×0.9 + 1.5rem)=84.15px（左の隙間 23.625px＝右余白と均等）でコンテンツ左端は収納バー右端（60.525px）より右（重ならない）',
+  near(g1.mainPadLeft, 84.15) && e1.dashLeft >= e1.sidebarRight - 0.5,
   { mainPadLeft: g1.mainPadLeft, dashLeft: e1.dashLeft, sidebarRight: e1.sidebarRight });
 
 // ── 5. 再表示で pressed が残り、リロード後も設定が効く ───────
@@ -377,9 +378,9 @@ await page.click('#size-modal-grid [data-size-set="xl"]');
 await sleep(450);
 const g4 = await geometry();
 const p4 = await probeCss();
-check('拡大 1.2 倍（実クリックが効く）: font-size 21px・scale 1.2・収納バー 80.7px・未読マーカ 16.8px・main 左余白 88.2px',
+check('拡大 1.2 倍（実クリックが効く）: font-size 21px・scale 1.2・収納バー 80.7px・未読マーカ 16.8px・main 左余白 112.2px',
   hit.hitSizeBtn && hit.inViewport && g4.rootFs === 21 && g4.scale === '1.2' &&
-  near(g4.sidebarW, 80.7) && near(p4.markerFs, 16.8) && near(g4.mainPadLeft, 4.2 * 21, 1),
+  near(g4.sidebarW, 80.7) && near(p4.markerFs, 16.8) && near(g4.mainPadLeft, 67.25 * 1.2 + 1.5 * 21, 1),
   { hit, rootFs: g4.rootFs, sidebarW: g4.sidebarW, markerFs: p4.markerFs, mainPadLeft: g4.mainPadLeft });
 
 await openThemeModal();
@@ -388,9 +389,9 @@ await sleep(450);
 const g5 = await geometry();
 const p5 = await probeCss();
 const e5 = await extras();
-check('標準へ戻すと UI十条の寸法が戻る（font-size 17.5px・scale 1・収納バー 67.25px・main 左余白 73.5px・未読メール行 74px・ヘッダー 70px）',
+check('標準へ戻すと UI十条の寸法が戻る（font-size 17.5px・scale 1・収納バー 67.25px・main 左余白 93.5px・未読メール行 74px・ヘッダー 70px）',
   g5.rootFs === 17.5 && g5.scale === '1' && g5.storedSize === 'standard' &&
-  near(g5.sidebarW, 67.25) && near(g5.mainPadLeft, 73.5) && near(p5.mailItemH, 74) &&
+  near(g5.sidebarW, 67.25) && near(g5.mainPadLeft, 93.5) && near(p5.mailItemH, 74) &&
   near(g5.headerH, 4 * 17.5, 1.5) && e5.dashLeft >= e5.sidebarRight - 0.5,
   { rootFs: g5.rootFs, sidebarW: g5.sidebarW, mainPadLeft: g5.mainPadLeft, mailItemH: p5.mailItemH, headerH: g5.headerH });
 

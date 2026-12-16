@@ -4,7 +4,7 @@
  */
 
 import { apiGet, apiPost, apiPut, apiDelete, apiPostForm, apiDownload, saveBlobAsFile } from '../api.js';
-import { formatDate, escapeHTML, refreshLucideIcons, showToast, openModal, closeModal, userAvatarHtml } from '../ui-helpers.js';
+import { formatDate, escapeHTML, refreshLucideIcons, showToast, openModal, closeModal, userAvatarHtml, setupMemberSearch } from '../ui-helpers.js';
 import { state, setUnreadCount } from '../state.js';
 import { socketClient } from '../socket.js';
 
@@ -23,13 +23,14 @@ let showHiddenSection = false;
 let hideEditMode = false;
 
 // ── ファイル添付（POST /api/chat/channels/:channelId/attachments）──
-// 1回10件・1件10MB・拡張白名单はサーバー（src/services/upload.service.js 17-22行の ALLOWED_EXTENSIONS
-// と config/default.js 244-246行の maxFileSize / maxFilesPerUpload）と同一条件を code で先に弾く
+// 1回10件・1件10MB・拡張白名单はサーバー（src/services/upload.service.js 17-23行の ALLOWED_EXTENSIONS（掲示・チャット共用）
+// と config/default.js の maxFileSize / maxFilesPerUpload）と同一条件を code で先に弾く
 const CHAT_MAX_FILES = 10;
 const CHAT_MAX_FILE_BYTES = 10485760; // 10MB
 const CHAT_ALLOWED_EXTENSIONS = [
-  '.pdf', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg',
-  '.txt', '.md', '.csv', '.tsv', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.zip'
+  '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
+  '.txt', '.md', '.csv', '.png', '.jpg', '.jpeg', '.gif', '.webp',
+  '.zip', '.mp3', '.m4a', '.wav', '.mp4',
 ];
 // 送信待ちの添付（📎 で選択して chips 行に出す。送信成功でクリア、失敗では残して再送できる）
 let pendingFiles = [];
@@ -300,7 +301,7 @@ export async function initChatModule() {
               <span id="chat-attach-count" class="chat-attach-count hidden">0</span>
             </button>
             <input id="chat-files" type="file" multiple class="hidden" tabindex="-1" aria-hidden="true"
-                   accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp,.svg,.txt,.md,.csv,.tsv,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip">
+                   accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.png,.jpg,.jpeg,.gif,.webp,.zip,.mp3,.m4a,.wav,.mp4">
             <textarea id="chat-input-message" rows="2" class="input-field chat-message-input"
                       placeholder="メッセージを入力...(Shift+Enterで改行、Enterで送信)" aria-label="メッセージ"
                       title="Enterで送信 / Shift + Enterで改行"></textarea>
@@ -327,6 +328,7 @@ export async function initChatModule() {
             </div>
             <div class="mt-3">
               <label class="block text-xs font-semibold text-soft mb-1">参加メンバーの選択 (複数選択可能)</label>
+              <input type="text" id="new-group-member-search" name="new-group-member-search" autocomplete="off" aria-label="メンバー名で検索" placeholder="名前で検索" class="input-field w-full p-2 text-xs rounded bg-surface border border-main text-main mb-2">
               <div id="new-group-members-list" class="bg-surface border border-main rounded-lg p-3 max-h-48 overflow-y-auto space-y-2 text-xs">
                 <div class="text-muted text-center py-2">メンバー一覧を読み込み中...</div>
               </div>
@@ -358,6 +360,16 @@ export async function initChatModule() {
       </div>
     </div>
   `;
+
+  // ★ グループ作成・メンバー一覧モーダルは body 直下の #modal-container へ移動する。#view-chat
+  //   （.tab-view.active）のまま残すと、fadeIn アニメーション（forwards）が保持する transform が
+  //   position:fixed の包含ブロックになり、背景スクリーム・ぼかしがビュー幅に切り取られる
+  //   （実測 680×460／viewport 800×600）。施設・メール・スケジュールモジュールと同じ配置にする。
+  const modalHost = document.getElementById('modal-container') || document.body;
+  ['chat-group-modal', 'chat-members-modal'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) modalHost.appendChild(el);
+  });
 
   loadHiddenChannels();
   bindEvents();
@@ -444,6 +456,12 @@ function bindEvents() {
   });
 
   document.getElementById('chat-group-form')?.addEventListener('submit', handleCreateGroupSubmit);
+
+  // メンバー一覧の名前検索（モーダル開店時に入力欄を空にしてから一覧を再描画した後に適用する）
+  applyMemberSearch = setupMemberSearch(
+    document.getElementById('new-group-member-search'),
+    document.getElementById('new-group-members-list')
+  );
 }
 
 /**
@@ -1227,10 +1245,15 @@ async function loadChannelMembers(channelId = currentChannelId) {
 /**
  * 新規グループ作成モーダルを開く
  */
+/** メンバー検索のフィルタ適用関数（bindEvents で設定・一覧再描画後に呼び直す） */
+let applyMemberSearch = () => {};
+
 async function openCreateGroupModal() {
   const nameInput = document.getElementById('new-group-name');
   const membersListContainer = document.getElementById('new-group-members-list');
+  const searchBox = document.getElementById('new-group-member-search');
   if (nameInput) nameInput.value = '';
+  if (searchBox) searchBox.value = '';
 
   if (membersListContainer) {
     membersListContainer.innerHTML = `<div class="text-muted text-center py-2">メンバー一覧を読み込み中...</div>`;
@@ -1260,6 +1283,7 @@ async function openCreateGroupModal() {
           <span class="text-[10px] text-muted">${escapeHTML(u.department || u.role || '')}</span>
         </label>
       `).join('');
+      applyMemberSearch();
     }
   } catch (e) {
     if (membersListContainer) {

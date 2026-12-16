@@ -835,9 +835,9 @@ function listHtml() {
     : (footMode === 'retry' ? FOOT_RETRY_HTML : (footMode === 'exhausted' ? FOOT_EXHAUSTED_HTML : ''));
 
   return `
-    <div class="card p-3">
+    <div class="card p-3 flex flex-col">
       ${headerBar}
-      <div id="mail-inbox-list" class="mt-2 space-y-1.5 max-h-[70vh] overflow-y-auto">${items}${foot}</div>
+      <div id="mail-inbox-list" class="mt-2 space-y-1.5 max-h-[70vh] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto">${items}${foot}</div>
     </div>`;
 }
 
@@ -931,7 +931,7 @@ function detailHtml() {
       </div>`;
 
   return `
-    <div class="card p-4" id="mail-detail">
+    <div class="card p-4 lg:overflow-y-auto" id="mail-detail">
       <div class="flex items-start justify-between gap-3">
         <h3 id="mail-detail-subject" class="text-sm font-bold text-main leading-relaxed min-w-0 break-words">${escapeHTML(msg.subject)}</h3>
         ${stateBadge}
@@ -969,7 +969,7 @@ function accountTabsHtml() {
     </button>`;
 
   return `
-    <div id="mail-account-tabs" class="flex rounded-lg border border-main overflow-hidden bg-surface mb-3 flex-wrap" role="tablist" aria-label="メールアカウント選択">
+    <div id="mail-account-tabs" class="flex rounded-lg border border-main overflow-hidden bg-surface mb-4 flex-wrap" role="tablist" aria-label="メールアカウント選択">
       ${tabs}
       ${addTab}
     </div>`;
@@ -991,7 +991,7 @@ function tabsHtml() {
   }).join('');
 
   return `
-    <div id="mail-box-tabs" class="flex rounded-lg border border-main overflow-hidden bg-surface mb-3 flex-wrap" role="tablist" aria-label="メールボックス選択">
+    <div id="mail-box-tabs" class="flex rounded-lg border border-main overflow-hidden bg-surface mb-4 flex-wrap" role="tablist" aria-label="メールボックス選択">
       ${tabs}
     </div>`;
 }

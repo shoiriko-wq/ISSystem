@@ -13,18 +13,21 @@ import config from '../../config/default.js';
 import { query } from '../../config/database.js';
 import { ApiError } from '../middlewares/error.middleware.js';
 
-// 学校業務で一般的な拡張白名单（実行ファイル・マクロ系は不可）
+// 添付拡張子白名单（職員掲示板・チャット共用。2026-12-16 全面置換:
+// bmp/svg/tsv/.kgs/.kgme は廃止し、音声 mp3/m4a/wav と映像 mp4 を追加）
 const ALLOWED_EXTENSIONS = new Set([
-  '.pdf', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg',
-  '.txt', '.md', '.csv', '.tsv',
+  '.pdf',
   '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
+  '.txt', '.md', '.csv',
+  '.png', '.jpg', '.jpeg', '.gif', '.webp',
   '.zip',
+  '.mp3', '.m4a', '.wav', '.mp4',
 ]);
 
 const ALLOWED_MIME_TYPES = new Set([
   'application/pdf',
-  'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp', 'image/svg+xml',
-  'text/plain', 'text/markdown', 'text/csv', 'text/tab-separated-values',
+  'image/png', 'image/jpeg', 'image/gif', 'image/webp',
+  'text/plain', 'text/markdown', 'text/csv',
   'application/msword',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/vnd.ms-excel',
@@ -32,6 +35,9 @@ const ALLOWED_MIME_TYPES = new Set([
   'application/vnd.ms-powerpoint',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   'application/zip',
+  'audio/mpeg', 'audio/mp3', 'audio/mp4', 'audio/x-m4a',
+  'audio/wav', 'audio/x-wav', 'audio/vnd.wave',
+  'video/mp4',
   'application/octet-stream',
   'application/x-zip-compressed',
 ]);

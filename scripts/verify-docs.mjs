@@ -106,9 +106,9 @@ const mainJs = read('public/js/main.js');
 // 寸法はテーマ設定のサイズ係数（--size-scale）で伸縮する（標準は係数1＝UI十条の実測値）
 record('CSS 収納幅 calc(67.25px * var(--size-scale, 1)) !important',
   /width:\s*calc\(67\.25px\s*\*\s*var\(--size-scale,\s*1\)\)\s*!important/.test(layouts));
-record('CSS main 余白 max(4.2rem, calc(67.25px * var(--size-scale, 1))) !important',
-  /padding-left:\s*max\(4\.2rem,\s*calc\(67\.25px\s*\*\s*var\(--size-scale,\s*1\)\)\)\s*!important/.test(layouts));
-record('CSS せり出し 16.3rem（広幅の main 追従）', /padding-left:\s*16\.3rem\s*!important/.test(layouts));
+record('CSS main 余白 calc(67.25px * var(--size-scale, 1) + 1.5rem) !important',
+  /padding-left:\s*calc\(67\.25px\s*\*\s*var\(--size-scale,\s*1\)\s*\+\s*1\.5rem\)\s*!important/.test(layouts));
+record('CSS せり出し calc(16.3rem + 1.5rem)（広幅の main 追従・左右均等）', /padding-left:\s*calc\(16\.3rem\s*\+\s*1\.5rem\)\s*!important/.test(layouts));
 record('CSS #app-body は position: relative（オーバーレイ）', /#app-body\s*\{[^}]*position:\s*relative/s.test(layouts));
 record('CSS は :hover と is-hover/is-focus を併用', /:hover/.test(layouts) && /is-hover/.test(layouts) && /is-focus/.test(layouts));
 record('JS は is-hover と is-focus を管理', /is-hover/.test(mainJs) && /is-focus/.test(mainJs));
@@ -239,8 +239,8 @@ const cardsUiRow = uiRows.find((l) => l.includes('test:ui:cards')) || '';
 const socketUiRow = uiRows.find((l) => l.includes('test:ui:card-socket')) || '';
 const apiCardsRow = uiRows.find((l) => l.includes('/api/approvals/cards') && l.includes('simplecard.controller.js')) || '';
 
-record('README cards 実測値+処理済み条（1,245行・75項目・DISMISSED・#card-dismiss-btn・broadcastPrivate・include_dismissed・badge-needresp/badge-done）',
-  cardsUiRow.includes('1,245行') && cardsUiRow.includes('75項目') && cardsUiRow.includes('処理済み') &&
+record('README cards 実測値+処理済み条（1,259行・79項目・回答CSVダウンロード4項目・DISMISSED・#card-dismiss-btn・broadcastPrivate・include_dismissed・badge-needresp/badge-done）',
+  cardsUiRow.includes('1,259行') && cardsUiRow.includes('79項目') && cardsUiRow.includes('回答CSVダウンロード4項目') && cardsUiRow.includes('処理済み') &&
   cardsUiRow.includes('DISMISSED') && cardsUiRow.includes('#card-dismiss-btn') && cardsUiRow.includes('broadcastPrivate') &&
   cardsUiRow.includes('include_dismissed') &&
   cardsUiRow.includes('badge-needresp') && cardsUiRow.includes('badge-done') &&
@@ -311,15 +311,15 @@ record('施設: UI の chips・ADMIN 区画・カテゴリ件数パラメータ�
   facilityUi.includes('renderCategoryChips') && calendarUi.includes('params.category = catCode()'));
 
 const facilityChipRow = uiRows.find((l) => l.includes('#facility-cat-chip-row')) || '';
-record('README chips 実測値条（11個・9999px・高39/36px・枠2px実線・700/500・opacity0.85・font-size14.35px・categoryChipHtml L182-194）',
+record('README chips 実測値条（11個・9999px・高39/36px・枠2px実線・700/500・opacity0.85・font-size14.35px・categoryChipHtml L183-193・件数数字なし）',
   facilityChipRow.includes('11個') && facilityChipRow.includes('9999px') && facilityChipRow.includes('39px') &&
   facilityChipRow.includes('36px') && facilityChipRow.includes('2px 実線') && facilityChipRow.includes('700') &&
   facilityChipRow.includes('500') && facilityChipRow.includes('0.85') && facilityChipRow.includes('14.35px') &&
-  facilityChipRow.includes('`categoryChipHtml` L182-194'));
+  facilityChipRow.includes('`categoryChipHtml` L183-193') && facilityChipRow.includes('件数数字は表示しない'));
 
 const facilityGateRow = uiRows.find((l) => l.includes('test:ui:facility') && l.includes('全ゲート実測')) || '';
-record('README 全ゲート条（test:ui:facility 688行・43項目 ALL PASSED・CHECK 7項目 OK・1,172行・341テスト）',
-  facilityGateRow.includes('688行') && facilityGateRow.includes('43項目 ALL PASSED') &&
+record('README 全ゲート条（test:ui:facility 687行・43項目 ALL PASSED・CHECK 7項目 OK・1,172行・341テスト）',
+  facilityGateRow.includes('687行') && facilityGateRow.includes('43項目 ALL PASSED') &&
   facilityGateRow.includes('`CHECK` 7項目 OK') && facilityGateRow.includes('1,172行') &&
   facilityGateRow.includes('341テスト'));
 
@@ -382,7 +382,7 @@ record('index.html のテーマ設定モーダル（サイズ grid が配色 gri
 
 const sizeChecks = (sizeTest.match(/^\s*check\(/gm) || []).length;
 const sizeLines = sizeTest.split(/\r?\n/).length;
-record('サイズテスト25項目と411行（削除・スキップなし）', sizeChecks === 25 && sizeLines === 411, `check=${sizeChecks} 行数=${sizeLines}`);
+record('サイズテスト25項目と412行（wc 411行・split 412、削除・スキップなし）', sizeChecks === 25 && sizeLines === 412, `check=${sizeChecks} 行数=${sizeLines}`);
 
 record(`README と仕様書のサイズ記述（is_system_size_preference_v1・test:ui:theme-size・${uiCount}スクリプト）`,
   readme.includes('is_system_size_preference_v1') && readme.includes('test:ui:theme-size') &&

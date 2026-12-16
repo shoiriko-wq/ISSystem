@@ -7,7 +7,7 @@
  */
 
 import { apiGet, apiPost, apiDelete } from '../api.js';
-import { escapeHTML, refreshLucideIcons, openModal, showToast, formatDate, userAvatarHtml } from '../ui-helpers.js';
+import { escapeHTML, refreshLucideIcons, openModal, showToast, formatDate, userAvatarHtml, setupMemberSearch } from '../ui-helpers.js';
 import { state } from '../state.js';
 
 const TYPE_META = {
@@ -100,6 +100,12 @@ export function scheduleAbsenceLiveRefresh() {
  * モジュール初期化 (静的モーダルHTMLへのイベント登録)
  */
 export function initAbsenceModule() {
+  // 対象教員セレクトの名前検索
+  setupMemberSearch(
+    document.getElementById('absence-user-search'),
+    document.getElementById('absence-user-select')
+  );
+
   // 対象日変更
   document.getElementById('absence-date')?.addEventListener('change', (e) => {
     loadAbsenceSummary(e.target.value);

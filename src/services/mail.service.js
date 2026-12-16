@@ -1892,7 +1892,13 @@ async function runWatchLoop(watch, io = pollState.io) {
     const session = watch.session;
     const idleWindow = watch.reconnectAt - Date.now();
     const readTimeout = Math.max(1000, Math.min(idleWindow > 0 ? idleWindow : response, response));
-    session.extend(readTimeout + 1000);
+    // 2026-12-16 堅牢性: extend / 増長取得 / 取込の失敗はループ全体を止めない（再接続へ戻す）
+    try {
+      session.extend(readTimeout + 1000);
+    } catch {
+      await reconnectWatch(watch, io);
+      continue;
+    }
     let line;
     try {
       line = await session.idleReadLine(readTimeout);
@@ -1917,8 +1923,14 @@ async function runWatchLoop(watch, io = pollState.io) {
       continue;
     }
     if (sel.exists > watch.exists || sel.uidNext > watch.uidNext) {
-      const envelopes = await probes.newEnvelopes(session, watch.maxUid + 1);
-      if (envelopes.length) await ingestNewEnvelopes(watch, envelopes, io);
+      try {
+        const envelopes = await probes.newEnvelopes(session, watch.maxUid + 1);
+        if (envelopes.length) await ingestNewEnvelopes(watch, envelopes, io);
+      } catch (_e) {
+        // 2026-12-16 堅牢性: 増長分の取得・取込失敗も再接続へ戻す（未処理 rejection でシステムを止めない）
+        await reconnectWatch(watch, io);
+        continue;
+      }
     }
     watch.exists = sel.exists;
     watch.uidNext = sel.uidNext;
@@ -1962,7 +1974,8 @@ async function ensureActiveWatchForUser(userId, io = pollState.io) {
         // prime (ログイン・設定保存直後の受信箱1ページ取得) の失敗は常時受信を止めない
         console.warn(`[Mail:prime] account=${row.id} の prime に失敗しました: ${_err.message}`);
       }
-      if (!watch.closed) runWatchLoop(watch, io);
+      // 2026-12-16 堅牢性: fire-and-forget の .catch でループ異常終了が未処理 rejection にならない（cron 照合が再開する）
+      if (!watch.closed) runWatchLoop(watch, io).catch((err) => console.warn(`[Mail:idle] account=${watch.accountId} の IDLE ループが異常終了しました: ${err.message}`));
     }
   }
 }
@@ -2012,7 +2025,7 @@ async function reconcileActiveWatchCron(io = pollState.io) {
     }
     if (watch.closed && watch.reconnectAt - Date.now() <= 0) {
       const ok = await reconnectWatch(watch, io);
-      if (ok && !watch.closed) runWatchLoop(watch, io);
+      if (ok && !watch.closed) runWatchLoop(watch, io).catch((err) => console.warn(`[Mail:idle] account=${watch.accountId} の IDLE ループが異常終了しました: ${err.message}`));
       if (ok) out.reopened.push(String(row.id));
     }
   }

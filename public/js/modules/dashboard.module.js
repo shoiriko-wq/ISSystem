@@ -428,13 +428,13 @@ export function initDashboardModule() {
 
     <!-- 2. 主要グリッドコンテンツ -->
 
-    <div class="dashboard-grid mt-6">
+    <div class="dashboard-grid">
 
       
 
       <!-- 左カラム : 本日の連絡（重要掲示板） & 未読メールサマリー -->
 
-      <div class="dash-col-main space-y-6">
+      <div class="dash-col-main space-y-4">
 
         <!-- 本日の優先・重要連絡 -->
 
@@ -499,7 +499,7 @@ export function initDashboardModule() {
 
       <!-- 右カラム : 本日の施設予約 & 校内スケジュール -->
 
-      <div class="dash-col-side space-y-6">
+      <div class="dash-col-side space-y-4">
 
         <!-- 本日の施設物品予約（その日の予約を実データから一覧。行クリックで施設タブへ） -->
 

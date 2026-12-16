@@ -7,9 +7,9 @@
  * 回答は1回きり（サーバー側 UNIQUE(card_id,user_id) と期限経過後 409 で守られる）。
  */
 
-import { apiGet, apiPost, apiDelete } from '../api.js';
+import { apiGet, apiPost, apiDelete, saveBlobAsFile } from '../api.js';
 import { state } from '../state.js';
-import { escapeHTML, formatDate, refreshLucideIcons, showToast, openModal, closeModal, userAvatarHtml } from '../ui-helpers.js';
+import { escapeHTML, formatDate, refreshLucideIcons, showToast, openModal, closeModal, userAvatarHtml, setupMemberSearch } from '../ui-helpers.js';
 import { socketClient } from '../socket.js';
 import { switchTab } from '../main.js';
 import { loadChannels, selectChannel, refreshChatCardBanner } from './chat.module.js';
@@ -46,6 +46,24 @@ function answerLabel(card, resp) {
     if (opt) return opt.label;
   }
   return CHOICE_LABEL[resp.choice] || '回答';
+}
+
+/** CSVセルのエスケープ（`user-import.module.js` と同じ流儀: ダブルクォート・カンマ・改行を含む場合は引用し、クォートは二重化） */
+const csvCell = (v) => {
+  const s = String(v ?? '');
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+/** 起案者だけの回答CSVダウンロード（UTF-8 BOM付き。列は氏名・回答・コメント・回答日時。回答者のIDは載せない） */
+function downloadResponsesCsv(card) {
+  const rows = card.responses || [];
+  const header = ['氏名', '回答', 'コメント', '回答日時'].map(csvCell).join(',');
+  const body = rows
+    .map((r) => [r.user_name || '', answerLabel(card, r), r.comment || '', formatDate(r.responded_at)].map(csvCell).join(','))
+    .join('\n');
+  const blob = new Blob(['\uFEFF' + header + '\n' + body + '\n'], { type: 'text/csv;charset=utf-8' });
+  saveBlobAsFile(blob, `card-responses-${card.id}.csv`);
+  showToast(`回答をCSVでダウンロードしました (${rows.length}名・回答者のIDなし)。`, 'info');
 }
 
 let cardsCache = [];
@@ -111,13 +129,7 @@ function cardRowHtml(c) {
 /** 一覧描画＋行クリックで詳細を開く */
 function renderCardList() {
   const listEl = document.getElementById('cards-list');
-  const countEl = document.getElementById('cards-count');
   if (!listEl) return;
-  // 「処理済み」フィルタ時は件数バーの右側を処理済み件数へ切り替える（隠した件数が見える）
-  if (countEl)
-    countEl.textContent = currentFilter === 'DISMISSED'
-      ? `全${cardsCache.length}件 / 処理済み${dismissedCache.length}件`
-      : `全${cardsCache.length}件 / 未回答${pendingCount()}件`;
 
   const list = filteredCards();
   if (list.length === 0) {
@@ -184,11 +196,15 @@ export async function loadDismissedCards() {
   }
 }
 
-/** 回答一覧（自分の行は accent 枠で強調） */
+/** 回答一覧（自分の行は accent 枠で強調。既定で他人の回答内容は非表示＝サーバーが自分の行だけ渡し、非表示件数を注記する） */
 function responsesHtml(card) {
   const me = String(state.currentUser?.id || '');
+  const hidden = Number(card.responses_hidden_count) || 0;
+  const hiddenNote = hidden > 0
+    ? `<div class="text-xs text-muted">他の${hidden}名の回答は非表示です（回答者本人の行のみ表示）</div>`
+    : '';
   if (!card.responses || card.responses.length === 0) {
-    return '<div class="text-xs text-muted">回答はまだありません</div>';
+    return hidden > 0 ? hiddenNote : '<div class="text-xs text-muted">回答はまだありません</div>';
   }
   return card.responses.map((r) => {
     const answerLabelText = answerLabel(card, r);
@@ -202,7 +218,7 @@ function responsesHtml(card) {
         ${r.comment ? `<span class="text-xs text-soft min-w-0 truncate">「${escapeHTML(r.comment)}」</span>` : ''}
         <span class="ml-auto text-xs text-muted font-mono shrink-0">${formatDate(r.responded_at)}</span>
       </div>`;
-  }).join('');
+  }).join('') + hiddenNote;
 }
 
 /** 未回答者一覧（起案者だけが取得・表示できる。GET /api/approvals/cards/:id/unanswered） */
@@ -250,13 +266,11 @@ export async function openCardDetail(cardId) {
       ? `<span class="badge badge-accent">回答済み: ${escapeHTML(answerLabel(card, card.my_response))}${card.my_response.comment ? `「${escapeHTML(card.my_response.comment)}」` : ''}</span>`
       : '';
     metaEl.innerHTML = `
-      ${userAvatarHtml({ name: card.creator_name || '教員', avatarUrl: card.creator_avatar, size: 'xs' })}
-      <span>起案者: <strong class="text-main">${escapeHTML(card.creator_name || '')}</strong></span>
-      <span>対象 ${card.target_count}名</span>
-      <span>回答 ${card.response_count}/${card.target_count}</span>
-      <span class="badge ${acceptedClass}">${ACCEPT_LABEL[card.accept_state] || '受付中'}</span>
-      <span class="font-mono">期限: ${card.due_at ? formatDate(card.due_at) : '無期限'}</span>
-      ${myBadge}
+      <span class="flex-1 min-w-0 flex items-center gap-1.5">起案者: ${userAvatarHtml({ name: card.creator_name || '教員', avatarUrl: card.creator_avatar, size: 'xs' })} <strong class="truncate text-main">${escapeHTML(card.creator_name || '')}</strong></span>
+      <span class="flex-1 min-w-0 border-l-2 border-divider pl-3">回答: <strong class="text-main">${card.response_count}名済／全${card.target_count}名</strong></span>
+      <span class="flex-1 min-w-0 border-l-2 border-divider pl-3"><span class="badge ${acceptedClass}">${ACCEPT_LABEL[card.accept_state] || '受付中'}</span></span>
+      <span class="flex-1 min-w-0 border-l-2 border-divider pl-3 font-mono">期限: ${card.due_at ? formatDate(card.due_at) : '無期限'}</span>
+      ${myBadge ? `<span class="flex-1 min-w-0 border-l-2 border-divider pl-3">${myBadge}</span>` : ''}
     `;
   }
 
@@ -299,6 +313,10 @@ export async function openCardDetail(cardId) {
 
   // 処理済みボタン（回答確定後・受付終了後だけ押せる。処理済みのカードを開いた時は「処理済みから戻す」）
   renderDismissButton(card);
+
+  // 回答CSVダウンロードボタン（起案者だけ・回答が1件以上ある時だけ表示。サーバーは起案者に全回答を渡すため client 側で組み立てる）
+  const csvBtn = document.getElementById('card-csv-btn');
+  if (csvBtn) csvBtn.classList.toggle('hidden', !(card.is_creator && (card.responses?.length ?? 0) > 0));
 
   // 未回答者一覧は起案者だけが見られる
   const unansEl = document.getElementById('card-unanswered');
@@ -567,9 +585,17 @@ export function initApprovalCardsModule() {
 
   document.getElementById('card-create-btn')?.addEventListener('click', openCreateModal);
   document.getElementById('card-create-form')?.addEventListener('submit', submitCreate);
+  // 送信対象の名前検索
+  setupMemberSearch(
+    document.getElementById('card-target-search'),
+    document.getElementById('card-target-list')
+  );
   document.getElementById('card-respond-form')?.addEventListener('submit', submitResponse);
   document.getElementById('card-open-chat-btn')?.addEventListener('click', openCardChat);
   document.getElementById('card-dismiss-btn')?.addEventListener('click', toggleDismiss);
+  document.getElementById('card-csv-btn')?.addEventListener('click', () => {
+    if (currentCard) downloadResponsesCsv(currentCard);
+  });
   // チャット画面の承認カード固定バナー（chat.module.js）の「カードの詳細を開く」→ この.detailモーダルへ橋渡し
   document.addEventListener('chat:card-banner-open-detail', (e) => {
     const cardId = e?.detail?.cardId;
@@ -593,11 +619,11 @@ export function initApprovalCardsModule() {
   document.querySelectorAll('.card-filter-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       document.querySelectorAll('.card-filter-btn').forEach((b) => {
-        b.classList.remove('active', 'bg-surface', 'text-main', 'border-main');
-        b.classList.add('bg-surface-strong', 'text-muted', 'border-divider');
+        b.classList.remove('card-filter-btn-selected', 'bg-accent-soft', 'text-accent-strong', 'border-accent');
+        b.classList.add('card-filter-btn-unselected', 'bg-surface', 'text-muted', 'border-main');
       });
-      btn.classList.add('active', 'bg-surface', 'text-main', 'border-main');
-      btn.classList.remove('bg-surface-strong', 'text-muted', 'border-divider');
+      btn.classList.add('card-filter-btn-selected', 'bg-accent-soft', 'text-accent-strong', 'border-accent');
+      btn.classList.remove('card-filter-btn-unselected', 'bg-surface', 'text-muted', 'border-main');
       currentFilter = btn.getAttribute('data-card-filter') || 'ALL';
       // 「処理済み」は処理済み行だけ（既定の一覧からサーバー側で除外されている）。押した時だけ取得する
       if (currentFilter === 'DISMISSED') {

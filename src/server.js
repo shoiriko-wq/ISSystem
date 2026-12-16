@@ -29,17 +29,31 @@ const INSECURE_HOST = config.server.host; // CA配布サーバーの監視ホス
 // シャットダウンで閉じるサーバー群（CA配布HTTP + 安全HTTPS）
 const servers = [];
 
+// 2026-12-16 堅牢性: グローバル・クラッシュ防止ガード。
+// 未処理の Promise rejection と捕捉されない同期例外でプロセス全体が止まらないよう、
+// ログを出して稼働を継続する（単一機能のエラーでシステム全体がストップするのを防ぐ）。
+process.on('unhandledRejection', (reason) => {
+  console.error('[Robustness] 未処理のPromise rejectionを捕捉しました（システムは稼働を継続します）:', reason);
+});
+process.on('uncaughtException', (error) => {
+  console.error('[Robustness] 捕捉されなかった例外を捕捉しました（システムは稼働を継続します）:', error);
+});
+
 /** リスニングエラー（EADDRINUSE 等）の共通ハンドラー */
 const attachListenErrorHandler = (server, port, label) => {
+  // 2026-12-16 堅牢性: listen 開始前の起動時エラー（EADDRINUSE 等）だけ終了し、
+  // listen 後の稀な実行時エラーはログだけにしてシステムを止めない。
+  let listening = false;
+  server.once('listening', () => { listening = true; });
   server.on('error', (error) => {
-    if (error.code === 'EADDRINUSE') {
+    if (!listening && error.code === 'EADDRINUSE') {
       console.error(`❌ ポート ${port} (${label}) は既に使用されています（EADDRINUSE）。`);
       console.error('   確認: ss -ltnp | grep :' + port);
       console.error('   既存インスタンスの停止: pkill -f "node src/server.js" （nodemon 側も停止してください）');
       process.exit(1);
     }
     console.error(`❌ ${label} のリスニング中にエラーが発生しました:`, error);
-    process.exit(1);
+    if (!listening) process.exit(1);
   });
 };
 

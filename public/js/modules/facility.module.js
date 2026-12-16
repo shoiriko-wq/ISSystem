@@ -178,8 +178,9 @@ function categoryIconName(code) {
   return row ? row.icon : getFacilityIcon(key);
 }
 
-/** カテゴリチップ（スケジュール部署カテゴリチップと同一の形。選択=実枠+リング、非選択=破線） */
-function categoryChipHtml(code, label, count, active, tip) {
+/** カテゴリチップ（スケジュール部署カテゴリチップと同一の形。選択=実枠+リング、非選択=破線）。
+    件数数字は表示しない（不要）。tip にのみ施設数を残す。 */
+function categoryChipHtml(code, label, active, tip) {
   const cls = active
     ? 'facility-cat-chip-selected bg-accent-soft text-accent-strong border border-accent'
     : 'facility-cat-chip-unselected bg-surface text-muted border border-main';
@@ -188,7 +189,6 @@ function categoryChipHtml(code, label, count, active, tip) {
             data-facility-category="${code}" role="tab" aria-selected="${active ? 'true' : 'false'}" title="${escapeHTML(tip)}">
       ${active ? '<i data-lucide="check" class="w-3 h-3"></i>' : ''}
       <span>${escapeHTML(label)}</span>
-      <span class="font-mono text-[10px]">${count}</span>
     </button>`;
 }
 
@@ -198,14 +198,14 @@ function renderCategoryChips() {
   if (!row) return;
 
   const chips = [
-    categoryChipHtml('', 'すべて', facilities.length, selectedCategory === null,
+    categoryChipHtml('', 'すべて', selectedCategory === null,
       '全施設・備品を表示（カテゴリで絞り込まない）'),
   ];
-  chips.push(...facilityCategories.map((c) => categoryChipHtml(c.code, c.name, c.facility_count,
+  chips.push(...facilityCategories.map((c) => categoryChipHtml(c.code, c.name,
     selectedCategory === c.code, `${c.name} の施設のみ表示（施設 ${c.facility_count} 件）`)));
 
   const adminBtn = isSystemAdminUser()
-    ? `<button type="button" id="facility-cat-admin-btn" class="btn-secondary shrink-0 flex items-center gap-1.5"
+    ? `<button type="button" id="facility-cat-admin-btn" class="btn-secondary shrink-0 flex items-center gap-1.5 px-2.5 py-1.5"
              title="カテゴリの追加・削除（システム管理者 ADMIN のみ）">
         <i data-lucide="tags" class="w-3.5 h-3.5"></i> カテゴリ管理
       </button>`
@@ -347,9 +347,6 @@ export function initFacilityModule() {
 
     <!-- タイムラインマトリクス表示エリア (時間帯バンド表示) -->
     <div class="card p-4 overflow-hidden mt-4">
-      <div class="flex items-center justify-between mb-3 text-xs text-muted">
-        <span class="text-muted">バンドをクリック → 詳細 / キャンセル、空き帯域をクリック → 予約作成｜表にカーソルを置くとホイールで上下にスクロール（時間ヘッダー行と施設名称列は固定）</span>
-      </div>
       <!-- 表は4面の実枠で囲む（border + border-main は readability R2 が 2px 実枠として復元）-->
       <div class="timeline-scroll-container overflow-x-auto overflow-y-auto border border-main rounded-xl"
            tabindex="0" role="region" aria-label="施設物品予約タイムライン（ホイール・矢印キーで上下にスクロール、時間ヘッダー行と施設名称列は固定）">
@@ -432,6 +429,12 @@ export function initFacilityModule() {
       </div>
     </div>
   `;
+
+  // ★ 新規予約モーダルは body 直下の #modal-container へ移動する。#view-facility（.tab-view.active）
+  //   のまま残すと、fadeIn アニメーション（forwards）が保持する transform が position:fixed の
+  //   包含ブロックになり、背景スクリーム・ぼかしがビュー幅（実測 1160px／viewport 1280px）に切り取られる。
+  //   予約詳細・マスタ管理モーダル（#modal-container 注入）と同じ配置にする。
+  (document.getElementById('modal-container') || document.body).appendChild(document.getElementById('facility-modal'));
 
   bindEvents();
   // ‹ › の間の日付読み上げを本日から書き出す（native date input は撤廃済み）

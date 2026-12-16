@@ -633,14 +633,13 @@ function dayDiff(a, b) {
 /**
  * 移動方向がわかるスライドアニメーション
  * 日付ザッピング(軸x)は中心日表示と左列を小刻みにナッジする。
- * タイトル移動(軸y)は左列全体を動かさない — 選択枠(選択行)だけが移動する。
+ * タイトル移動(軸y)は上下の移動アニメーションなし — 右ペインのフェードインだけ。
  * 右ペインは常にフェードイン程度（全体をフラッシュ・移動させない）。
  * @param {number} dir 1=未来(右)/次(下) / -1=過去(左)/前(上) / 0=なし
  * @param {'x'|'y'} [axis] 軸。日付ザッピング='x'、タイトル移動='y'
  * @param {number} [days] 移動日数（絶対値）。未指定なら 1 日扱い
- * @param {number|null} [prevTop] タイトル移動時の移動前選択行の top（選択枠のFLIP移動用）
  */
-function animateShift(dir, axis = 'x', days = 1, prevTop = null) {
+function animateShift(dir, axis = 'x', days = 1) {
   if (!dir || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
 
   const span = Math.max(1, Math.min(Math.abs(days) || 1, 7));
@@ -671,23 +670,6 @@ function animateShift(dir, axis = 'x', days = 1, prevTop = null) {
   const pane = document.getElementById('bulletin-detail-pane');
   if (pane && typeof pane.animate === 'function') {
     pane.animate([{ opacity: fade }, { opacity: 1 }], opts);
-  }
-
-  // タイトル移動は「選択枠が移動する」アニメーションだけ行う
-  if (axis === 'y' && prevTop !== null) {
-    const row = document.querySelector(`#bulletin-list-container [data-bulletin-toggle="${selectedId}"]`);
-    if (row && typeof row.animate === 'function') {
-      const delta = prevTop - row.getBoundingClientRect().top;
-      if (delta) {
-        row.animate(
-          [
-            { transform: `translateY(${delta}px)`, offset: 0 },
-            { transform: 'translateY(0)', offset: 1 }
-          ],
-          opts
-        );
-      }
-    }
   }
 }
 
@@ -1499,17 +1481,11 @@ function selectBulletin(id, dir = 0) {
   const nextIdx = items.findIndex((b) => String(b.id) === key);
   const shift = dir || Math.sign(nextIdx - prevIdx) || 0;
 
-  // 移動前選択行の top を記録（renderRows で行が入れ替わる前に測り、選択枠のFLIP移動に使う）
-  const prevRow = prevIdx >= 0
-    ? document.querySelector(`#bulletin-list-container [data-bulletin-toggle="${selectedId}"]`)
-    : null;
-  const prevTop = prevRow ? prevRow.getBoundingClientRect().top : null;
-
   selectedId = key;
   markBulletinRead(key);          // 非同期 PUT（ローカル状態は即更新で未読バッジが消失）
   renderRows();
   renderDetailPane(item);
-  animateShift(shift, 'y', 1, prevTop);
+  animateShift(shift, 'y');       // 上下の移動アニメーションなし（右ペインのフェードインのみ）
   focusSelectedRow();
   refreshLucideIcons();
   loadComments(key);
@@ -1686,7 +1662,6 @@ function attachmentsHtml(atts = [], b = {}) {
           <li class="attachment-item">
             <span class="truncate text-main">${escapeHTML(String(a.name || ''))}</span>
             <span class="text-muted shrink-0">${formatBytes(a.size)}</span>
-            ${a.kgs ? '<span class="badge bg-warning-soft text-warning-strong border border-warning-soft shrink-0">KAGOSHIMA EDU</span>' : ''}
             ${canDownloadAttachment(b, a) ? `<button type="button"
                     data-attachment-download="${escapeHTML(String(a.id ?? ''))}"
                     data-attachment-name="${escapeHTML(String(a.name || '添付ファイル'))}"

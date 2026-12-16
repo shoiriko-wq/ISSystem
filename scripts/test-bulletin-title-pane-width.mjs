@@ -130,9 +130,9 @@ check('1900pxは24rem（420px）で打ち止め（これ以上広くならない
 check('画面幅が広いほど左列の幅は単調に広がる',
   widths.every((w, i, arr) => i === 0 || snaps[w].paneW >= snaps[arr[i - 1]].paneW),
   widths.map((w) => ({ w, paneW: snaps[w].paneW })));
-check('右ペインは余り（分割幅 − 左列 − gap と±2pxで一致。gapは0.9rem）',
+check('右ペインは余り（分割幅 − 左列 − gap と±2pxで一致。gapは1rem＝ダッシュボードと統一）',
   widths.every((w) => Math.abs(snaps[w].detailW - (snaps[w].splitW - snaps[w].paneW - snaps[w].gap)) <= 2
-    && Math.abs(snaps[w].gap - snaps[w].fs * 0.9) <= 1),
+    && Math.abs(snaps[w].gap - snaps[w].fs) <= 1),
   widths.map((w) => ({ w, splitW: snaps[w].splitW, paneW: snaps[w].paneW, gap: snaps[w].gap, detailW: snaps[w].detailW })));
 check('どの画面幅でもページ・右ペイン・左列に横スクロールなし',
   widths.every((w) => snaps[w].pageOverflowX === 0 && snaps[w].paneOverflowX === 0 && snaps[w].listOverflowX === 0),
@@ -169,9 +169,9 @@ check('左列の枠は2px実線1枚・角丸0.8rem・影なし（影はホバー
   && Math.abs(frame.radius - frame.fs * 0.8) <= 1 && frame.shadow === 'none',
   { borderW: frame.borderW, borderStyle: frame.borderStyle, radius: frame.radius, shadow: frame.shadow });
 
-/* ===== 収納サイドバー（67.25px）と左列が重ならない（main の余白 4.2rem が追従） ===== */
-check('収納サイドバー（67.25px）と左列は重ならない（左列の左端 x ≥ サイドバー右端 + 1。main の padding-left 73.5px）',
-  frame.sidebarRight !== null && frame.sidebarRight <= 68 && frame.paneX >= frame.sidebarRight + 1 && frame.mainPadLeft >= 73,
+/* ===== 収納サイドバー（67.25px）と左列が重ならない（main の余白 calc(67.25px+1.5rem) が追従） ===== */
+check('収納サイドバー（67.25px）と左列は重ならない（左列の左端 x ≥ サイドバー右端 + 1。main の padding-left 93.5px）',
+  frame.sidebarRight !== null && frame.sidebarRight <= 68 && frame.paneX >= frame.sidebarRight + 1 && frame.mainPadLeft >= 93,
   { sidebarRight: frame.sidebarRight, paneX: frame.paneX, mainPadLeft: frame.mainPadLeft });
 
 /* ===== モバイル（390px）は左列が全幅（縦 stacking。clamp は効かない） ===== */

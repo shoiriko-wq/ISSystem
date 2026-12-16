@@ -6,7 +6,7 @@
  */
 
 import { apiGet, apiPost, apiPut, apiDelete } from '../api.js';
-import { escapeHTML, refreshLucideIcons, openModal, closeModal, showToast } from '../ui-helpers.js';
+import { escapeHTML, refreshLucideIcons, openModal, closeModal, showToast, setupMemberSearch } from '../ui-helpers.js';
 import { state } from '../state.js';
 import { socketClient } from '../socket.js';
 
@@ -92,7 +92,7 @@ function seatCardHtml(seat) {
  */
 function emptySeatHtml(row, col) {
   const clickable = seatingStore.editMode;
-  return `<div class="seat-card seat-card--empty rounded-lg bg-surface-transparent border border-dashed border-main p-1.5 flex items-center justify-center min-h-[3rem]${clickable ? ' cursor-pointer hover-surface' : ' cursor-default'}" data-seat-row="${row}" data-seat-col="${col}">
+  return `<div class="seat-card seat-card--empty rounded-lg bg-surface-transparent border border-dashed border-main p-1.5 flex items-center justify-center min-h-[7.8rem]${clickable ? ' cursor-pointer hover-surface' : ' cursor-default'}" data-seat-row="${row}" data-seat-col="${col}">
     <span class="text-[10px] text-soft">${row}-${col}</span>
   </div>`;
 }
@@ -112,9 +112,9 @@ function renderHeader() {
       </h2>
       <div class="flex items-center gap-2 ml-auto flex-wrap">
         <label class="text-xs font-semibold text-soft" for="seat-grid-rows">行</label>
-        <select id="seat-grid-rows" class="input-field h-[2.4rem] w-14 p-1 text-xs rounded bg-surface border border-main text-main" ${editMode ? '' : 'disabled'}>${sizeOptions(MAX_SIZE)}</select>
+        <select id="seat-grid-rows" class="input-field h-[2.4rem] w-20 p-1 text-xs rounded bg-surface border border-main text-main" ${editMode ? '' : 'disabled'}>${sizeOptions(MAX_SIZE)}</select>
         <label class="text-xs font-semibold text-soft" for="seat-grid-cols">列</label>
-        <select id="seat-grid-cols" class="input-field h-[2.4rem] w-14 p-1 text-xs rounded bg-surface border border-main text-main" ${editMode ? '' : 'disabled'}>${sizeOptions(MAX_SIZE)}</select>
+        <select id="seat-grid-cols" class="input-field h-[2.4rem] w-20 p-1 text-xs rounded bg-surface border border-main text-main" ${editMode ? '' : 'disabled'}>${sizeOptions(MAX_SIZE)}</select>
         <button id="seating-edit-toggle" type="button" class="${editMode ? 'btn-primary' : 'btn-secondary'} h-[2.4rem] px-3 text-xs font-bold rounded flex items-center gap-1.5" title="${editMode ? 'クリックで編集ロック（読み取り専用）へ' : 'クリックで編集可能モードへ'}">
           <i data-lucide="${editMode ? 'lock-open' : 'lock'}" class="w-4 h-4"></i>
           <span>${editMode ? '編集可能' : '編集ロック'}</span>
@@ -289,6 +289,9 @@ async function openSeatModal(row, col) {
     if (select) {
       select.innerHTML = options.join('');
       select.value = seat ? seat.user_id : '';
+      const searchBox = document.getElementById('seat-user-search');
+      if (searchBox) searchBox.value = '';
+      applySeatUserSearch();
     }
 
     openModal('seating-modal');
@@ -367,12 +370,21 @@ export async function loadSeatingData() {
   }
 }
 
+/** 座席ユーザセレクトのフィルタ適用関数（initSeatingModule で設定） */
+let applySeatUserSearch = () => {};
+
 /**
  * 座席表モジュールの初期化（ヘッダー・マトリクス・モーダルイベントの構築）
  */
 export function initSeatingModule() {
   const container = document.getElementById('view-seating');
   if (!container) return;
+
+  // ユーザセレクトの名前検索（モーダルを開くたび空にしてから再適用する）
+  applySeatUserSearch = setupMemberSearch(
+    document.getElementById('seat-user-search'),
+    document.getElementById('seat-input-user')
+  );
 
   container.innerHTML = `
     <!-- ヘッダー（タイトル・行列設定・編集ロック切替） -->

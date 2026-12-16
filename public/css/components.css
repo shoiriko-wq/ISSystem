@@ -473,6 +473,28 @@
   border-color: var(--border-strong);
 }
 
+/* 長い1語・長い行は折り返す（モーダル内で横スクロールを作らない）
+   - min-width:0 は flex 子（header のタイトル・footer のボタン列）が内容幅まで
+     伸びて枠外へ出のを止める（flex 子の既定 min-width:auto は min-content で抗ぐ）
+   - overflow-wrap:anywhere は min-content 幅そのものを折り返すため flex の縮小に
+     効く（word-break:break-word だけでは min-content が変わらずはみ出しが残る）。
+     既存の mail 面板・detail 見出し（L1115/L1124/L1163/L1345/L1750）と同じ組み合わせ */
+.modal-card,
+.modal-header,
+.modal-title,
+.modal-form,
+.modal-body,
+.modal-footer {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* footer のボタン列は幅が足りない时だけ折り返す（1行に収まる時は見えない） */
+.modal-footer {
+  flex-wrap: wrap;
+}
+
 /* 7. Toast Notifications */
 .toast {
   pointer-events: auto;
@@ -1905,6 +1927,21 @@ span.dash-news-body { display: block; }
   font-weight: 500;
 }
 
+/* ─── 簡易承認フィルタbtn（施設カテゴリチップと同一の形） ─────────────────────── */
+/* 選択中: 着色バッジ + 二重リング + 太字 + 実線枠 */
+.card-filter-btn-selected {
+  box-shadow: 0 0 0 2px var(--accent-ring);
+  font-weight: 700;
+  border-style: solid;
+}
+
+/* 非選択: 破線枠・薄色・通常字（選択中と明確に区別、文字コントラストは 4.5:1 を維持） */
+.card-filter-btn-unselected {
+  border-style: dashed;
+  opacity: 0.82;
+  font-weight: 500;
+}
+
 /* ─── 施設タイムラインの名称列と内側の最小幅（Tailwind CDN の JIT 生成に依存しない局所锚） ─── */
 /* CDN の読み込み race で w-40 と min-w-[880px] が生えないと、名称列が内幅いっぱいに広がり
    （実測 headCellW 682px）、横スクロール幅 0（maxScrollX 0）になって sticky 名称列の実測が落ちる。
@@ -2020,8 +2057,23 @@ span.dash-news-body { display: block; }
   font-size: 0.6rem;
 }
 
+/* 空席セルの最小高さは職員カード（標準1行＋バッヂ1個の実測 136.28px ≈ 7.8rem）と同じ高さ。
+   行列セレクト（#seat-grid-rows / #seat-grid-cols）は readability の !important パディング
+   （0.7rem 0.9rem）と Chrome の select 矢印を引いても2桁の数字が確実に見える幅にする（w-20＝87.5px）。
+   空席は min-height を JS の min-h-[7.8rem] と同一値で張る（UI条第9条の局所 anchor） */
 .seat-card--empty {
-  min-height: 3rem;
+  min-height: 7.8rem;
+}
+
+#seating-header-container select {
+  width: 5rem;
+  /* 2026-12-16 修正: readability.css の !important（font-size 1.05rem・line-height 1.5・padding 0.7rem）が
+     Tailwind の h-[2.4rem]（42px）箱では内容（≈56px）が収まらず行・列の数字が下へ切れていた。
+     ID specificity（readability のクラス !important に勝つ）で縦パディングと行箱を詰め、
+     height:auto で箱を内容に合わせます（実測 ≈40px＝トグルボタン h-[2.4rem] とほぼ同じ高さ）。 */
+  height: auto !important;
+  padding: 0.35rem 0.6rem !important;
+  line-height: 1.3 !important;
 }
 
 /* 編集ロック中の行列セレクトは操作不可 */
@@ -2224,6 +2276,12 @@ span.dash-news-body { display: block; }
   /* 下端 2px = 継ぎ目の線帯（面板の border-top が帯下端の 2px へ描く）。非活性タブは線の上に座り、
      clip 縁（list の padding box 下端＝帯の下端）はせり出し後の活性タブ下端と一致する */
   padding: 6px 6px 2px;
+  /* タイトル枠→タブchip の可視間隙をダッシュボードの枠間（1rem＝17.5px）に統一（2026-12-16・v3.2.2追加36）:
+     帯自体は面・枠を持たないため可視的な枠はtab chip であり、上padding 6px が可視間隙に足されていた
+     （旧 17.5+6=23.5px）。list を -6px 持ち上げ chip 天端 = 帯天端 = タイトル下端 + 1rem にする。
+     上padding 6px は残す（:focus-visible の outline 2px + offset 2px が clip 縁に載る余地）。
+     継ぎ目（面板 -2px）と chip 下端の几何は不変。folder-tabs は schedule／exam の2ビューのみ使用 */
+  margin-top: -6px;
   scrollbar-width: none; /* スクロールバーは隠す（はみ出しは chevron が伝える） */
   -webkit-overflow-scrolling: touch;
 }
@@ -2320,14 +2378,15 @@ span.dash-news-body { display: block; }
   white-space: nowrap;
 }
 
-/* タブが開く面板（考査サブパネル）: 活性タブと同一の bg-card、.card と同じ 2px 実枠、下角のみ丸め。
+/* タブが開く面板（考査サブパネル）: 活性タブと同一の bg-card、.card と同じ 2px 実枠、四隅を丸め
+   （上角も弧＝スケジュールの .card 枠と同一作法。活性タブの融合は線中央で行い上角とは無関係）。
    天端の border-top が継ぎ目の線（帯の下端の 2px へ margin-top:-2px で巻き込む、注释継ぎ目1） */
 .folder-tabs__panel {
   background-color: var(--bg-card);
   /* 天端の border-top が継ぎ目の線（注释継ぎ目1）。margin-top:-2px（下の id 規則）で帯下端の
      2px へ巻き込み、帯と面板の間に隙間を作らない */
   border: 2px solid var(--border-color);
-  border-radius: 0 0 10px 10px;
+  border-radius: 10px;
   padding: 0.75rem;
 }
 

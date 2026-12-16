@@ -4,8 +4,9 @@
  * options: UI_BASE=https://127.0.0.1:3443  UI_USER=T2026001  UI_PASS=password123
  *
  * 期待挙動 (layouts.css §6 + main.js):
- * - 1100px 以上: せり出し (hover/is-hover/is-focus) で main の padding-left が収納幅 4.2rem(73.5px)
- *   からせり出し幅 16.3rem(285.25px) へ追従し、コンテンツ左端がサイドバー右端に着地（重なりなし）
+ * - 1100px 以上: せり出し (hover/is-hover/is-focus) で main の padding-left が収納幅
+ *   calc(67.25px + 1.5rem)＝93.5px からせり出し追従 calc(16.3rem + 1.5rem)＝311.5px へ変化し、
+ *   コンテンツ左端がサイドバー右端より右（重なりなし・左の隙間は右余白と均等）
  * - 768〜1099px: main は動かずオーバーレイ（画面崩れ防止）
  * - 768px 未満: 画面下バー（せり出しなし・main の padding は Tailwind 既定）
  */
@@ -75,14 +76,14 @@ for (const vw of [1280, 1150]) {
 
   const collapsed = await measure(page);
   record(`[${vw}px] 収納: sidebar ${collapsed.sidebarW}px・main padding-left ${collapsed.padL}px`,
-    collapsed.sidebarW <= 70 && collapsed.padL >= 70 && collapsed.padL <= 78 && collapsed.contentLeft >= collapsed.sidebarRight - 1,
+    collapsed.sidebarW <= 70 && collapsed.padL >= 90 && collapsed.padL <= 97 && collapsed.contentLeft >= collapsed.sidebarRight - 1,
     JSON.stringify(collapsed));
 
   await page.hover('.app-sidebar');
   await sleep(400);
   const expanded = await measure(page);
   record(`[${vw}px] ホバーせり出し: main padding-left がせり出し幅 ${expanded.sidebarW}px に追従し重なりなし`,
-    expanded.sidebarW >= 283 && expanded.padL >= 283 && expanded.contentLeft >= expanded.sidebarRight - 2 && expanded.isHover,
+    expanded.sidebarW >= 283 && expanded.padL >= 308 && expanded.padL <= 315 && expanded.contentLeft >= expanded.sidebarRight - 2 && expanded.isHover,
     JSON.stringify(expanded));
 
   // フォーカス専用経路 (is-focus のみ・ホバーなし) でも追従
@@ -92,7 +93,7 @@ for (const vw of [1280, 1150]) {
   await sleep(400);
   const focusState = await measure(page);
   record(`[${vw}px] クリックフォーカス (is-focus のみ) でも main 追従`,
-    focusState.isFocus && !focusState.isHover && focusState.padL >= 283 && focusState.contentLeft >= focusState.sidebarRight - 2,
+    focusState.isFocus && !focusState.isHover && focusState.padL >= 308 && focusState.padL <= 315 && focusState.contentLeft >= focusState.sidebarRight - 2,
     JSON.stringify(focusState));
 
   // フォーカスがサイドバー外へ移れば収納復帰
@@ -100,7 +101,7 @@ for (const vw of [1280, 1150]) {
   await sleep(400);
   const afterBlur = await measure(page);
   record(`[${vw}px] サイドバー外へフォーカス移動で main 収納復帰`,
-    !afterBlur.isFocus && afterBlur.padL <= 78,
+    !afterBlur.isFocus && afterBlur.padL <= 97,
     JSON.stringify(afterBlur));
 
   // ホバー→カーソル離脱で収納復帰
@@ -110,7 +111,7 @@ for (const vw of [1280, 1150]) {
   await sleep(400);
   const back = await measure(page);
   record(`[${vw}px] カーソル離脱で収納復帰`,
-    back.padL <= 78 && back.sidebarW <= 70 && !back.isHover && !back.isFocus,
+    back.padL <= 97 && back.sidebarW <= 70 && !back.isHover && !back.isFocus,
     JSON.stringify(back));
 
   await page.close();

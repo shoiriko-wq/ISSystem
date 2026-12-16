@@ -284,7 +284,7 @@ export function updateNotificationUI() {
           <i data-lucide="${iconMap[n.type] || 'info'}" class="w-3.5 h-3.5"></i>
         </div>
         <div class="flex-1 min-w-0">
-          <p class="text-[11px] text-main leading-snug truncate">${escapeHTML(n.message)}</p>
+          <p class="text-[11px] text-main leading-snug truncate" title="${escapeHTML(n.message)}">${escapeHTML(n.message)}</p>
           <span class="text-[9px] text-muted font-mono">${timeStr}</span>
         </div>
         <div class="flex items-center self-center">${unreadDot}</div>
@@ -510,4 +510,25 @@ export function escapeHTML(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
+}
+
+/**
+ * メンバー一覧・セレクトの名前フィルタ（検索入力に一致しない項目を隠す）
+ * @param {HTMLInputElement} searchBox 検索ボックス
+ * @param {HTMLElement} listEl 対象一覧（label の入れ物）または select 要素
+ * @returns {Function} apply - 一覧を再描画した後に再度呼ぶ
+ */
+export function setupMemberSearch(searchBox, listEl) {
+  if (!searchBox || !listEl) return () => {};
+  const apply = () => {
+    const q = searchBox.value.trim().toLowerCase();
+    const items = listEl.tagName === "SELECT"
+      ? Array.from(listEl.options)
+      : Array.from(listEl.children);
+    items.forEach((el) => {
+      el.style.display = q === "" || el.textContent.toLowerCase().includes(q) ? "" : "none";
+    });
+  };
+  searchBox.addEventListener("input", apply);
+  return apply;
 }

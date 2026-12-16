@@ -179,6 +179,20 @@ describe('Simple Cards API (/api/approvals/cards)', () => {
     expect(detail.body.card.unanswered_count).toBe(1);
   });
 
+  it('GET - 既定で回答者は自分の回答だけ見られる（他人の回答内容は隠し、件数だけ出す）', async () => {
+    const tanakaDetail = await get(`/api/approvals/cards/${approvalCardId}`, tanakaToken);
+    expect(tanakaDetail.statusCode).toBe(200);
+    expect(tanakaDetail.body.card.responses.length).toBe(1);          // 自分の行だけ
+    expect(tanakaDetail.body.card.responses[0].user_id).toBe('t-tanaka');
+    expect(tanakaDetail.body.card.responses_hidden_count).toBe(0);    // 田中は唯一の回答者
+
+    const satoDetail = await get(`/api/approvals/cards/${approvalCardId}`, satoToken);
+    expect(satoDetail.statusCode).toBe(200);
+    expect(satoDetail.body.card.responses.length).toBe(0);            // 未回答の他人は中身を見られない
+    expect(satoDetail.body.card.responses_hidden_count).toBe(1);      // 非表示件数だけ分かる
+    expect(satoDetail.body.card.response_count).toBe(1);
+  });
+
   it('GET - 未回答者一覧は起案者 ONLY（田中は回答済み、佐藤は未回答）', async () => {
     const notCreator = await get(`/api/approvals/cards/${approvalCardId}/unanswered`, tanakaToken);
     expect(notCreator.statusCode).toBe(403);

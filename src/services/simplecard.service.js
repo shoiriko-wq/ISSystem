@@ -238,7 +238,9 @@ export const simpleCardService = {
       options,
       is_descriptive_survey: card.card_type === 'SURVEY' && options.length === 0,
       allowed_choices: CARD_CHOICES[card.card_type],
-      responses,
+      // 既定: 起案者だけ全員の回答を見られる。対象メンバー（回答者）は自分の行だけ（他人の回答内容は隠し、件数は見せる）
+      responses: isCreator ? responses : (myResponse ? [myResponse] : []),
+      responses_hidden_count: isCreator ? 0 : responses.length - (myResponse ? 1 : 0),
     };
   },
 

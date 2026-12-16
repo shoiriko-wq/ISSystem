@@ -651,7 +651,7 @@ function renderListView(y, m, list) {
   const headerHtml = `
     <div class="grid grid-cols-[44px_1fr] gap-2 px-2 mb-1 text-[10px] font-bold text-muted">
       <div class="text-center">日付</div>
-      <div>予定（同一日の複数予定は横に並べて表示）</div>
+      <div>予定</div>
     </div>`;
 
   area.innerHTML = `${monthNavHtml(y, m)}${headerHtml}

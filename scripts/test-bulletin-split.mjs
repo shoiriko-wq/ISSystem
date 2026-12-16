@@ -5,8 +5,8 @@
  *  1. 日付選択で左列にタイトルが出右ペインに全文が出る（選択行 = 右ペインの表示）。
  *     左列の幅は画面幅に応じて広がる（clamp(16rem, 26vw, 24rem)。左列幅の全画面幅実測は
  *     scripts/test-bulletin-title-pane-width.mjs（npm run test:ui:bulletin-title-pane））
- *  2. ↑/↓ で選択枠(選択行)だけが移動し、左列全体は動かない。右ペイン全文は連動してフェードイン程度
- *     （位置移動・フラッシュなし）。選択行の未読バッジが消える
+ *  2. ↑/↓ で選択行が切り替わり、左列全体は動かない。タイトル移動は上下の移動アニメーションなし
+ *     （右ペイン全文は連動してフェードイン程度。位置移動・フラッシュなし）。選択行の未読バッジが消える
  *  3. Enter で右ペインへフォーカス
  *  4. ←/→ と ‹ › ボタンは前日/翌日（1日分）ザッピング
  *  5. 中心日は ‹ › の間の固定幅ボタン（‹ [日付] › が同一グループで隣接）。日付クリックでミニカレンダーが
@@ -207,6 +207,11 @@ const snapshot = (page) => page.evaluate(() => {
     titlePaneW: Math.round(titlePane.getBoundingClientRect().width),
     paneW: Math.round(pane.getBoundingClientRect().width),
     splitH: Math.round(split.getBoundingClientRect().height),
+    splitBottomGap: Math.round((window.innerHeight - split.getBoundingClientRect().bottom) * 10) / 10,
+    mainPadBottom: parseFloat(getComputedStyle(document.querySelector('main')).paddingBottom),
+    mainOverflowY: (() => { const m = document.querySelector('main'); return m.scrollHeight - m.clientHeight; })(),
+    toolbarSplitGap: (() => { const tb = document.querySelector('#view-bulletin .bg-surface-strong.p-3'); return tb ? Math.round((split.getBoundingClientRect().top - tb.getBoundingClientRect().bottom) * 10) / 10 : null; })(),
+    viewDisplay: getComputedStyle(document.getElementById('view-bulletin')).display,
     splitW: Math.round(split.getBoundingClientRect().width),
     vw: window.innerWidth,
     expectedPaneW: Math.min(Math.max(16 * parseFloat(getComputedStyle(document.documentElement).fontSize), 0.26 * window.innerWidth), 24 * parseFloat(getComputedStyle(document.documentElement).fontSize)),
@@ -389,6 +394,13 @@ check('左右分割（左列は画面幅に応じて広がる — clamp(16rem, 2
     && snap1.paneW > snap1.titlePaneW,
   { titlePaneW: snap1.titlePaneW, paneW: snap1.paneW, rootFs: snap1.rootFs, vw: snap1.vw,
     expectedPaneW: Math.round(snap1.expectedPaneW), floorRem16: snap1.rootFs * 16, capRem24: snap1.rootFs * 24 });
+check('split は残りを充足（flex-fill）: 下部に死区なし・下余白=main padding・ツールバー→split 隙間 1rem・view は flex-col（旧 calc(100vh-16rem) 廃止）',
+  snap1.viewDisplay === 'flex'
+    && Math.abs(snap1.splitBottomGap - snap1.mainPadBottom) <= 1
+    && snap1.mainOverflowY === 0
+    && Math.abs(snap1.toolbarSplitGap - snap1.rootFs) <= 1,
+  { splitH: snap1.splitH, splitBottomGap: snap1.splitBottomGap, mainPadBottom: snap1.mainPadBottom,
+    mainOverflowY: snap1.mainOverflowY, toolbarSplitGap: snap1.toolbarSplitGap, rootFs: snap1.rootFs, viewDisplay: snap1.viewDisplay });
 check('1件目が選択され右ペインに全文が出る（aria-selected=true）',
   snap1.rows > 0 && snap1.activeIdx === 0 && snap1.activeSelected === 'true' && snap1.paneTitle === snap1.activeTitle,
   { activeTitle: snap1.activeTitle, paneTitle: snap1.paneTitle });
@@ -725,7 +737,7 @@ check('選択切替は左列全体を動かさず右ペインはフェード1回
   fadeProbe.selectFades === 1 && fadeProbe.others === 0 && fadeProbe.listMoves === 0,
   { selectFades: fadeProbe.selectFades, fades: fadeProbe.fades, others: fadeProbe.others, listMoves: fadeProbe.listMoves });
 
-// 選択枠の移動は translateY のスライドだけ（上移動なら下から滑り込み、最終位置で0・左列全体は動かない）
+// タイトル移動は上下の移動アニメーションなし（translateY スライドなし・左列全体も動かない）
 await page.keyboard.press('ArrowUp');
 await sleep(5);
 const snapUp = await snapshot(page);
@@ -734,14 +746,8 @@ const rowAnim = await page.evaluate(() => {
   const anims = document.getAnimations().filter((a) =>
     a.effect && a.effect.target === active &&
     a.effect.getKeyframes().some((f) => /translateY\(-?\d+(?:\.\d+)?px\)/.test(f.transform || '')));
-  if (!anims.length) return null;
-  const tx = anims[0].effect.getKeyframes().map((t) => {
-    const m = /translateY\((-?\d+(?:\.\d+)?)px\)/.exec(t.transform);
-    return m ? parseFloat(m[1]) : 0;
-  });
   return {
-    start: tx[0],
-    end: tx[tx.length - 1],
+    rowAnimCount: anims.length,
     listElTransform: (() => {
       const listAnims = document.getElementById('bulletin-list-container').getAnimations()
         .filter((a) => !(window.CSSTransition && a instanceof window.CSSTransition));
@@ -751,9 +757,9 @@ const rowAnim = await page.evaluate(() => {
 });
 log('after-ArrowUp', snapUp);
 log('active-row-anim', rowAnim);
-check('↑ で先頭行へ戻り右ペインも連動', snapUp.activeIdx === 0 && snapUp.paneTitle === snapUp.activeTitle, { activeIdx: snapUp.activeIdx, paneTitle: snapUp.paneTitle });
-check('選択枠は translateY スライドで移動（上移動は下から滑り込み、終点0・左列全体は動かない）',
-  rowAnim && rowAnim.start > 0 && rowAnim.end === 0 && rowAnim.listElTransform === true, rowAnim);
+check('↑ で先頭行へ戻り右ペインも連動', snapUp.activeIdx === 0 && snapUp.paneTitle === snapUp.activeTitle, { activeIdx: snapUp.activeIdx, paneTitle: snapUp.activeTitle });
+check('選択枠の上下移動アニメーションなし（translateY スライド0件・左列全体は動かない）',
+  rowAnim.rowAnimCount === 0 && rowAnim.listElTransform === true, rowAnim);
 /* 選択行の未読バッジが消える（未読状態はテスト間で消費されることがあるため、
    田中先生（T2026002）に未読の掲示を作ってもらい、その行を実際に選択して1減ることを実測する。
    作った掲示は最後に削除して元へ戻す＝後片付け。Node 側通信は CA を明示（禁则14）。 */

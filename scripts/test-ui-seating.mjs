@@ -9,6 +9,7 @@
  *  5. カードは オンラインバッヂ・出張/年休バッヂ・所属部局・担当教科・名前を表示し、枠線を持つ
  *  6. カードクリックはそのユーザが選択された状態でモーダルが開く。「設定なし」で席を空にできる
  *  7. 編集ロックへ戻すとセレクトは無効化され、カードクリックはモーダルを開かない
+ *  8. 空席セルは職員カードと同じ高さ (min-h-[7.8rem] 锚)、行列セレクトは2桁の数字が確実に見える幅
  * 実行: npm run test:ui:seating  （ISSystem サーバーが必要 UI_BASE / UI_USER / UI_PASS）
  */
 import fs from 'node:fs';
@@ -163,6 +164,19 @@ check('検索ボックス・更新ボタン・凡例は無い', !header.search &
 check('編集ロック/編集可能トグルがある', header.toggle, header.toggle);
 check('編集ロックモードでは行列セレクトが無効', header.rowsDisabled === true && header.colsDisabled === true, header);
 check('行列セレクトは 1〜100 が選べる', header.rowsOptions === 100 && header.colsMax === 100, header);
+// 行列セレクトは2桁の数字が確実に見える幅（readability.css の !important パディングに負け、
+// components.css の #seat-grid-rows/#seat-grid-cols width:5rem と w-20 の二重锚で確保）
+const selFit = await page.evaluate(() => {
+  const sel = document.querySelector('#seat-grid-rows');
+  const cs = getComputedStyle(sel);
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const two = ctx.measureText('88').width;
+  const usable = sel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const r10 = (n) => Math.round(n * 10) / 10;
+  return { boxW: r10(sel.getBoundingClientRect().width), usable: r10(usable), twoDigit: r10(two) };
+});
+check('行列セレクトは2桁の数字が確実に見える幅', selFit.usable > selFit.twoDigit, selFit);
 
 // 2. 初期グリッド（セル数 = 行×列）
 const gridInfo = () => page.evaluate(() => {
@@ -241,6 +255,15 @@ const card = await page.evaluate(() => {
 check('選択ユーザのカードが表示される', assigned === 't-sato' && !card.empty && card.text.includes('佐藤'), { assigned, text: card.text });
 check('出張バッヂ・所属部局・担当教科が表示される', card.text.includes('出張') && card.text.includes('特別支援教育') && card.text.includes('数学'), card.text);
 check('カードは枠線を持つ', card.borderW >= 1, card.borderW);
+// 空席セルは職員カードと同じ高さ（Tailwind min-h-[7.8rem] と components.css .seat-card--empty の二重锚）
+const hCmp = await page.evaluate(() => {
+  const grid = document.querySelector('#seating-matrix-container .seating-grid');
+  const filled = grid.querySelector('.seat-card:not(.seat-card--empty)');
+  const empty = grid.querySelector('.seat-card--empty');
+  const h = (el) => (el ? Math.round(el.getBoundingClientRect().height * 100) / 100 : null);
+  return { filledH: h(filled), emptyH: h(empty) };
+});
+check('空席セルは職員カードと同じ高さ', hCmp.filledH !== null && hCmp.emptyH !== null && Math.abs(hCmp.emptyH - hCmp.filledH) <= 0.5, hCmp);
 
 // 8. カードクリック → そのユーザが選択された状態でモーダル
 await clickSeat(5, 5);

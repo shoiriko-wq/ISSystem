@@ -122,7 +122,7 @@ export const simpleCardController = {
         card_id: result.card.id,
         card_type: result.card.card_type,
         title: result.card.title,
-        response: result.response,
+        // ★ 回答内容（choice・comment）は全体配信しない（他人の回答内容は見せない既定）。件数だけ配信する
         response_count: result.response_count,
         target_count: result.target_count,
         unanswered_count: result.unanswered_count,

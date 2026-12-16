@@ -341,6 +341,39 @@ const snapshot = (page) => page.evaluate(() => {
       if (!at || !bt) return null;
       return at.getBoundingClientRect().bottom <= bt.getBoundingClientRect().top + 1;
     })(),
+    // 2026-12-16 追加35: 枠間の隙間（1rem統一）と下部2枠の flex-fill（掲示板と同じ高さ基準）
+    frameGaps: (() => {
+      const R = (el) => (el ? el.getBoundingClientRect() : null);
+      const tb = R(document.querySelector('#view-mail > div'));
+      const at = R(document.getElementById('mail-account-tabs'));
+      const bt = R(document.getElementById('mail-box-tabs'));
+      const gr = R(document.querySelector('#mail-box-area > .grid'));
+      const lc = gr ? R(document.querySelector('#mail-box-area > .grid').children[0]) : null;
+      const dc = gr ? R(document.querySelector('#mail-box-area > .grid').children[1]) : null;
+      return {
+        titleBarToAccount: tb && at ? Math.round((at.top - tb.bottom) * 10) / 10 : null,
+        accountToBox: at && bt ? Math.round((bt.top - at.bottom) * 10) / 10 : null,
+        boxToGrid: bt && gr ? Math.round((gr.top - bt.bottom) * 10) / 10 : null,
+        listToDetail: lc && dc ? Math.round((dc.left - lc.right) * 10) / 10 : null,
+      };
+    })(),
+    frameFill: (() => {
+      const main = document.querySelector('main');
+      const mcs = getComputedStyle(main);
+      const gr = document.querySelector('#mail-box-area > .grid');
+      if (!gr || !main) return null;
+      const r = gr.getBoundingClientRect();
+      const contentBottom = main.getBoundingClientRect().bottom - parseFloat(mcs.paddingBottom);
+      const hs = [...gr.children].map((c) => Math.round(c.getBoundingClientRect().height * 10) / 10);
+      return {
+        deadSpace: Math.round((contentBottom - r.bottom) * 10) / 10,
+        bottomMargin: Math.round((window.innerHeight - r.bottom) * 10) / 10,
+        mainPadBottom: parseFloat(mcs.paddingBottom),
+        viewDisplay: getComputedStyle(document.getElementById('view-mail')).display,
+        cardsEqualH: hs.length === 2 && Math.abs(hs[0] - hs[1]) <= 1,
+        cardH: hs,
+      };
+    })(),
     refreshIconClass: (document.querySelector('#mail-btn-refresh svg')?.getAttribute('class') || ''),
     boxCountText: (document.getElementById('mail-box-count')?.textContent || '').trim(),
     inboxTabCountText: (document.getElementById('mail-inbox-count')?.textContent || '').trim(),
@@ -566,6 +599,17 @@ check('4フォルダタブ（受信箱・送信ボックス・下書き・ごみ
   /下書き/.test(setup.draftsTabText) && /ごみ箱/.test(setup.trashTabText),
   { inbox: setup.hasInbox, inboxCount: setup.inboxTabCountText, tabs: setup.tabs,
     drafts: setup.draftsTabText, trash: setup.trashTabText });
+
+// 2026-12-16 追加35: 枠間の隙間はダッシュボード基準（1rem）で一定、下部2枠は掲示板と同じ flex-fill
+const fs1280 = 17.5; // ルート font-size（1280×900 実測）＝ 1rem
+check('メールmain部の枠間隔は1remで一定（タイトルバー→アカウントタブ→ボックスタブ→grid・一覧↔本文）',
+  setup.frameGaps && Object.values(setup.frameGaps).every((v) => v !== null && Math.abs(v - fs1280) <= 0.5),
+  setup.frameGaps);
+check('メール下部2枠は掲示板と同じ flex-fill（1280px・死区0・下余白=main padding・2枠同高・viewはflex-col）',
+  setup.frameFill && setup.frameFill.deadSpace === 0 &&
+  Math.abs(setup.frameFill.bottomMargin - setup.frameFill.mainPadBottom) <= 1 &&
+  setup.frameFill.cardsEqualH === true && setup.frameFill.viewDisplay === 'flex',
+  setup.frameFill);
 
 // 2a. ヘッダーの「メール設定」ボタンで body 直下のモーダルが開き、「設定するアカウント」chips と接続設定フォームが並ぶ
 await page.click('#mail-btn-settings');

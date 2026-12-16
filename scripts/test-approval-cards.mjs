@@ -2,7 +2,7 @@
  * 職員室向け簡易承認カード UI 検証（実ブラウザ2端末・Socket 追従・チャット惰性作成）
  *
  * 検証項目（67項目）:
- *  0. メイン部のタイトルバー（h2「簡易承認カード」＋件数、「カードを作る」はバーの右端。メールのバーと同一の背景・枠・角丸・文字寸法を px で実測。旧決裁申請 UI は撤廃済み）
+ *  0. メイン部のタイトルバー（h2「簡易承認」・件数表示撤廃、「カードを作る」はバーの右端。メールのバーと同一の背景・枠・角丸・文字寸法を px で実測。旧決裁申請 UI は撤廃済み）
  *  1. 一覧描画（種別バッヂ・タイトル16px太字・下段3列（起案者・回答数・期限）の x 揃え・行高72px・幅100%＝タイトルバーと同一幅・行クリックのリング3px・左帯4pxの起案者色分け（自分の起案=info青＋info-soft、他人=border-main）・状態バッヂ（要返答=黄・完了=緑・処理済み=淡色））
  *  2. 作成モーダルの7条件（種類・タイトル・内容・選択肢・全員に送る・送信対象名簿・作成ボタン）
  *  3. 送信対象の個別チェック（実マウスクリックで押下でき、押下は保持される。個別だけのカードは選んだ N 名だけ＝DB の target 行と一覧行 0/N、選ばれた者だけ MY_PENDING に出り API 行は can_respond、起案者は MY_PENDING に出ない）
@@ -13,7 +13,7 @@
  *  7. Socket 追従（card:responded で相手の詳細が 1/N に自動追従、card:chat_opened で部屋が並ぶ）
  *  8. チャット惰性作成（【承認】接頭辞の WORKFLOW 部屋、DB に card_id、チャットタブで開く、発言が双方向追従）
  *  9. 出欠のボタン語（参加／欠席）と期限経過後の回答フォーム非表示、選択肢式アンケート、記述式アンケート
- *  10. 処理済み（回答後の「処理済み」ボタンで自分の一覧から隠す／件数バーも 1 減る／他人の一覧は影響しない／「処理済み」フィルタで復元表示／「処理済みから戻す」で元へ戻す）
+ *  10. 処理済み（回答後の「処理済み」ボタンで自分の一覧から隠す／自分の一覧の行数が 1 減る（件数表示は撤廃済み）／他人の一覧は影響しない／「処理済み」フィルタで復元表示／「処理済みから戻す」で元へ戻す）
  *  11. Socket card:dismissed は処理済みした本人の部屋だけへ届く（他人の部屋は届かない＝個人マーク）。後片付けで simple_card_dismissals の残を 0 にする
  *
  * 必要環境: puppeteer-core と Chrome/Chromium、サーバー稼働（https://127.0.0.1:3443）、certs/issystem-ca.crt
@@ -178,6 +178,8 @@ const detailState = (page) =>
     // 処理済み（個人の一覧から隠す）ボタン
     dismissHidden: document.getElementById('card-dismiss-btn').classList.contains('hidden'),
     dismissText: document.getElementById('card-dismiss-btn').textContent.replace(/\s+/g, ' ').trim(),
+    // 回答CSVダウンロード（起案者だけ・回答1件以上で表示。回答者のIDは載せない）
+    csvHidden: document.getElementById('card-csv-btn').classList.contains('hidden'),
   }));
 const chatState = (page) =>
   page.evaluate(() => ({
@@ -302,8 +304,8 @@ const clickDismiss = (page) =>
     return document.getElementById('card-dismiss-btn').textContent.replace(/\s+/g, ' ').trim();
   });
 
-/** タイトルバーの件数バー（全N件 / 未回答N件）を実測する */
-const countBar = (page) => page.evaluate(() => document.getElementById('cards-count').textContent.replace(/\s+/g, ' ').trim());
+/** タイトルバーの件数表示（全N件／未回答N件）は撤廃済み（#cards-count 不在を実測する） */
+const countBarGone = (page) => page.evaluate(() => !document.getElementById('cards-count'));
 
 const pickChoice = (page, label) =>
   page.evaluate((label) => {
@@ -450,15 +452,16 @@ const head = await CREATOR.evaluate(() => {
     mailSize: csMailH2.fontSize,
     mailWeight: csMailH2.fontWeight,
     btnInHeader: !!header && header.contains(btn),
-    count: document.getElementById('cards-count').textContent.replace(/\s+/g, ' ').trim(),
+    countAbsent: !document.getElementById('cards-count'),
     legacySection: !!document.getElementById('approval-legacy-section'),
     legacyList: !!document.getElementById('approval-list-container'),
     legacyTitle: document.body.textContent.includes('決裁申請'),
   };
 });
 check(
-  '簡易承認のメイン部にはタイトルバーがあり（h2「簡易承認カード」＋件数）、「カードを作る」はそのバーの右端。メールのバーと同一の背景・枠・角丸・余白・文字寸法',
-  head.headerText.includes('簡易承認カード') &&
+  '簡易承認のメイン部にはタイトルバーがあり（h2「簡易承認」・件数表示撤廃）、「カードを作る」はそのバーの右端。メールのバーと同一の背景・枠・角丸・余白・文字寸法',
+  head.headerText.includes('簡易承認') &&
+    head.countAbsent &&
     head.headerText.includes('カードを作る') &&
     head.btnInHeader &&
     head.headerBg === head.mailBg &&
@@ -489,13 +492,8 @@ const after = await snap(CREATOR);
 const newId = after.rows.find((id) => !before.rows.includes(id));
 check('作成で一覧に1件増える', after.count === before.count + 1 && !!newId, { before: before.count, after: after.count });
 
-// タイトルバーの件数表示は一覧の実際件数へ追従する（全件数／未回答件数）
-const countText = await CREATOR.evaluate(() => document.getElementById('cards-count').textContent.replace(/\s+/g, ' ').trim());
-check(
-  'タイトルバーの件数表示は作成で「全N件 / 未回答N件」へ実測追従する',
-  countText === `全${after.count}件 / 未回答${after.pending}件`,
-  { countText, count: after.count, pending: after.pending }
-);
+// タイトルバーの件数表示（全N件／未回答N件）は撤廃済み（#cards-count 不在を実測）
+check('タイトルバーの件数表示（全N件／未回答N件）は撤廃され #cards-count は存在しない', await countBarGone(CREATOR), {});
 
 const rowA = await rowFor(CREATOR, TITLE);
 check('起案者も対象に自動加入するので自分の起案行は「要返答」バッヂ＋回答数0', rowA && rowA.includes('要返答') && /\b0\//.test(rowA), rowA);
@@ -731,12 +729,14 @@ const dA = await detailState(CREATOR);
 check('起案者の詳細にタイトル・起案者・対象人数', dA.open && dA.title.includes(TITLE) && dA.meta.includes('起案者') && dA.meta.includes('名'), { meta: dA.meta });
 check('起案者も回答できる（起案者は対象に自動加入・承認／戻すボタンが出る）', dA.formVisible && dA.choices.includes('承認') && dA.choices.includes('戻す'), { formVisible: dA.formVisible, choices: dA.choices });
 check('起案者には未回答者一覧が出、相手の氏名が並ぶ', dA.unansVisible && dA.unans.includes('未回答') && dA.unans.includes(users.a.name), dA.unans);
+check('起案者の詳細でCSVボタンは回答0件のうちは隠れる', dA.csvHidden === true, { csvHidden: dA.csvHidden });
 
 // ---- 4. 対象者の詳細と回答ボタン ----
 await clickRow(RESP, newId);
 await sleep(1100);
 const dB = await detailState(RESP);
 check('B の詳細に承認／戻すボタン', dB.formVisible && dB.choices.includes('承認') && dB.choices.includes('戻す'), dB.choices);
+check('回答者の詳細ではCSVボタンが出ない（起案者だけ）', dB.csvHidden === true, { csvHidden: dB.csvHidden });
 check('選択前は「送る」が無効', dB.respondDisabled === true);
 const picked = await pickChoice(RESP, '承認');
 check('選択で「送る」が有効化', picked.active && picked.disabled === false, picked);
@@ -771,8 +771,32 @@ check('A に card:responded が届く', evResp.length >= 1, { n: evResp.length }
 const dA2 = await detailState(CREATOR);
 check(
   `A の詳細が Socket で自動追従し回答 1/${activeCount} と未回答 ${activeCount - 1} へ戻る（在籍教職員 ${activeCount} 名）`,
-  dA2.meta.includes(`回答 1/${activeCount}`) && dA2.unans.includes(`未回答 ${activeCount - 1}`),
+  dA2.meta.includes(`回答: 1名済／全${activeCount}名`) && dA2.unans.includes(`未回答 ${activeCount - 1}`),
   { meta: dA2.meta, unans: dA2.unans, activeCount }
+);
+
+// ---- 6b. 起案者の回答CSVダウンロード（氏名のみ・回答者のIDなし）----
+check('回答が入ると起案者のCSVボタンが出る', dA2.csvHidden === false, { csvHidden: dA2.csvHidden });
+await CREATOR.evaluate(() => {
+  window.__csvBlob = null;
+  const orig = URL.createObjectURL.bind(URL);
+  URL.createObjectURL = (b) => { window.__csvBlob = b; return orig(b); };
+});
+await clearToasts(CREATOR);
+await CREATOR.click('#card-csv-btn');
+await sleep(400);
+const csvText = await CREATOR.evaluate(async () => (window.__csvBlob ? await window.__csvBlob.text() : ''));
+const csvHead = await CREATOR.evaluate(async () => (window.__csvBlob ? Array.from(new Uint8Array(await window.__csvBlob.arrayBuffer())).slice(0, 3) : []));
+const csvLines = csvText.split(String.fromCharCode(10)).filter(Boolean);
+const csvRows = csvLines.slice(1).map((l) => l.split(','));
+const cBom = csvHead[0] === 0xEF && csvHead[1] === 0xBB && csvHead[2] === 0xBF;
+const cHdr = csvLines[0] === '氏名,回答,コメント,回答日時';
+const cRow = csvRows.some((f) => f[0] === users.a.name && f[1] === '承認' && f[2] === '使用日時を守ります');
+const cNoId = csvRows.every((f) => f.length === 4 && !f.includes(users.a.staff_code) && !f.includes(String(users.a.id)) && !f.includes(users.b.staff_code) && !f.includes(String(users.b.id)));
+check(
+  'CSVは氏名・回答・コメント・日時を含み回答者のID（staff_code・user id）は載せない（BOMバイトEF BB BF・見出し4列）',
+  cBom && cHdr && cRow && cNoId,
+  { cBom, cHdr, cRow, cNoId, csv: csvText.slice(0, 140), hdr: csvLines[0], row0: csvRows[0], resp: users.a.name, aStaff: users.a.staff_code, aId: String(users.a.id), bStaff: users.b.staff_code, bId: String(users.b.id) }
 );
 
 // ---- 7. チャット惰性作成（起案者が実クリックで開き、相手へ Socket で届く）----
@@ -956,7 +980,7 @@ await sleep(1100);
 const dDism0 = await detailState(RESP);
 check('未回答の自分は「処理済み」ボタンが出ない（回答後に押せる）', !!dismId && dDism0.open && dDism0.dismissHidden, { dDism0, dismId });
 
-// 13b. 回答後は詳細フッターに「処理済み」ボタン、押下で自分の一覧から行が消え件数バーも 1 減る
+// 13b. 回答後は詳細フッターに「処理済み」ボタン、押下で自分の一覧から行が消え行数も 1 減る（件数表示は撤廃済み）
 await pickChoice(RESP, '承認');
 await sendResponse(RESP, '処理済み検証');
 await sleep(1400);
@@ -974,56 +998,48 @@ await clickDismiss(CREATOR);
 await sleep(1500);
 const creatorAfter = await snap(CREATOR);
 const rowRespDism = await rowFor(RESP, DISM);
-const barCreatorAfter = await countBar(CREATOR);
 check(
-  '未回答の起案者も処理済みできる（自分の行が消え件数バーも 1 減る）。対象者（回答済み）の一覧へ行が残る',
+  '未回答の起案者も処理済みできる（自分の行が消える。件数表示は撤廃済み）。対象者（回答済み）の一覧へ行が残る',
   !dDismC.dismissHidden &&
     dDismC.dismissText === '処理済み（一覧から隠す）' &&
     creatorAfter.count === creatorBefore.count - 1 &&
     (await rowFor(CREATOR, DISM)) === null &&
-    rowRespDism !== null &&
-    barCreatorAfter === `全${creatorAfter.count}件 / 未回答${creatorAfter.pending}件`,
-  { creatorBar: barCreatorAfter, respRow: rowRespDism, before: creatorBefore.count, after: creatorAfter.count }
+    rowRespDism !== null,
+  { respRow: rowRespDism, before: creatorBefore.count, after: creatorAfter.count }
 );
 await clickDismiss(CREATOR);   // 処理済みから戻す（詳細は開いたまま）
 await sleep(1200);
 const creatorRestored = await snap(CREATOR);
-check('起案者の「処理済みから戻す」で自分の行が戻り件数バーも元へ戻る', (await rowFor(CREATOR, DISM)) !== null && creatorRestored.count === creatorBefore.count, { count: creatorRestored.count, before: creatorBefore.count });
+check('起案者の「処理済みから戻す」で自分の行が戻り一覧の行数も元へ戻る', (await rowFor(CREATOR, DISM)) !== null && creatorRestored.count === creatorBefore.count, { count: creatorRestored.count, before: creatorBefore.count });
 
-// 13d. 対象者（回答済み）が処理済み → 自分の一覧から行が消え件数バーも 1 減る。他人（起案者）はそのまま
+// 13d. 対象者（回答済み）が処理済み → 自分の一覧から行が消え行数も 1 減る。他人（起案者）はそのまま
 await clearToasts(RESP);
 await clickDismiss(RESP);
 await sleep(1500);
 const dismAfter = await snap(RESP);
-const barResp = await countBar(RESP);
-const barCreator = await countBar(CREATOR);
 const rowCreatorDism = await rowFor(CREATOR, DISM);
 const toastDis = (await toastTexts(RESP))[0];
 check(
-  '処理済みで自分の一覧から行が消え件数バーも 1 減る（全N件→全N-1件）。他人（起案者）の行・件数バーはそのまま＝処理済みは個人マーク',
+  '処理済みで自分の一覧から行が消える。他人（起案者）の行はそのまま＝処理済みは個人マーク（件数表示は撤廃済み）',
   dismAfter.count === dismBefore.count - 1 &&
     (await rowFor(RESP, DISM)) === null &&
-    barResp === `全${dismAfter.count}件 / 未回答${dismAfter.pending}件` &&
     rowCreatorDism !== null &&
-    barCreator === `全${afterDism.count}件 / 未回答${afterDism.pending}件` &&
     toastDis.includes('処理済みとして自分の一覧から隠しました'),
-  { respBar: barResp, creatorBar: barCreator, toast: toastDis, before: dismBefore.count, after: dismAfter.count }
+  { toast: toastDis, before: dismBefore.count, after: dismAfter.count }
 );
 
-// 13c. 「処理済み」フィルタに行が復元表示され件数バーも一致、詳細のボタンは「処理済みから戻す」
+// 13c. 「処理済み」フィルタに行が復元表示され行数も一致、詳細のボタンは「処理済みから戻す」
 const fDism = await filterBy(RESP, 'DISMISSED');
-const barDism = await countBar(RESP);
 await clickRow(RESP, dismId);
 await sleep(1100);
 const dDism2 = await detailState(RESP);
 check(
-  '「処理済み」フィルタに行が復元表示され件数バーも一致（全N件 / 処理済み1件）、詳細のボタンは「処理済みから戻す」',
+  '「処理済み」フィルタに行が復元表示され、詳細のボタンは「処理済みから戻す」',
   fDism.filter === 'DISMISSED' &&
     fDism.rows === 1 &&
-    barDism === `全${dismAfter.count}件 / 処理済み1件` &&
     fDism.texts.some((t) => t.includes(DISM)) &&
     dDism2.dismissText === '処理済みから戻す',
-  { barDism, dismissText: dDism2.dismissText, rows: fDism.rows }
+  { dismissText: dDism2.dismissText, rows: fDism.rows }
 );
 
 // 「処理済み」行の上段右バッヂは淡色（bg-surface-strong と text-muted＝中立の消えた色）
@@ -1054,20 +1070,18 @@ check(
   dismBadge
 );
 
-// 13d. 「処理済みから戻す」で行が自分の一覧へ戻り、件数バーも処理済み前へ戻る
+// 13d. 「処理済みから戻す」で行が自分の一覧へ戻り、行数も処理済み前へ戻る
 await clearToasts(RESP);
 await clickDismiss(RESP);
 await sleep(1500);
 const fAllBack = await filterBy(RESP, 'ALL');
-const barBack = await countBar(RESP);
 const snapBack = await snap(RESP);
 check(
-  '「処理済みから戻す」で行が自分の一覧へ戻り件数バーも処理済み前へ戻る（トースト「処理済みを取り消し、一覧へ戻しました」）',
+  '「処理済みから戻す」で行が自分の一覧へ戻り一覧の行数も処理済み前へ戻る（トースト「処理済みを取り消し、一覧へ戻しました」）',
   fAllBack.rows === dismBefore.count &&
     fAllBack.texts.some((t) => t.includes(DISM)) &&
-    barBack === `全${snapBack.count}件 / 未回答${snapBack.pending}件` &&
     (await toastTexts(RESP))[0].includes('処理済みを取り消し、一覧へ戻しました'),
-  { rows: fAllBack.rows, before: dismBefore.count, bar: barBack }
+  { rows: fAllBack.rows, before: dismBefore.count }
 );
 
 // ---- 13e. 他人の起案行の色分け・下段3列の縦揃え・状態バッヂ（RESP 側の3行で実測）----

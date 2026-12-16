@@ -281,6 +281,23 @@ html[data-theme-mode="dark"] .facility-cat-chip-unselected {
   opacity: 0.85;
 }
 
+/* 簡易承認フィルタbtnも施設カテゴリチップと同じ着色背景載せで、ラベルは両テーマとも本文インク。 */
+html[data-theme-mode="light"] .card-filter-btn,
+html[data-theme-mode="light"] .card-filter-btn .text-muted,
+html[data-theme-mode="light"] .card-filter-btn .text-soft,
+html[data-theme-mode="light"] .card-filter-btn .text-main,
+html[data-theme-mode="dark"] .card-filter-btn,
+html[data-theme-mode="dark"] .card-filter-btn .text-muted,
+html[data-theme-mode="dark"] .card-filter-btn .text-soft,
+html[data-theme-mode="dark"] .card-filter-btn .text-main {
+  color: var(--text-main) !important;
+}
+
+html[data-theme-mode="light"] .card-filter-btn-unselected,
+html[data-theme-mode="dark"] .card-filter-btn-unselected {
+  opacity: 0.85;
+}
+
 .btn-primary,
 .btn-secondary,
 .btn-danger {
@@ -769,6 +786,29 @@ b,
 .modal-overlay .card > div:first-child {
   background-color: var(--bg-surface-strong) !important;
   border-bottom: var(--border-width-thick) solid var(--border-strong) !important;
+}
+
+/* モーダル内の長い1語・長い行は折り返す（横スクロールを作らない・UI十条）。
+   第2節（L32-40）の nowrap は pill/badge/9〜10px の短所以を想定した規則で、
+   モーダル内の長い説明文（text-[10px] の注意書き等）は折り返さないと
+   .modal-body の横スクロールの原因になるため、モーダル内では normal へ戻す。
+   特异性は (0,2,0) > 第2節の (0,1,1) で !important 不要。pill は短所以なので
+   normal でも1行に収まり見た目は変わらない。折り返し自体は
+   components.css L483-497 の min-width:0 + overflow-wrap:anywhere が担う
+   （overflow-wrap は継承のためModal内の全テキストへ届く）。
+   whitespace-pre-wrap の本文（連絡詳細・mail 面板）は対象外＝改行を維持する。 */
+.modal-body [class*="text-[9px]"],
+.modal-body [class*="text-[10px]"],
+.modal-body .badge,
+.modal-body .badge-count,
+.modal-body .rounded-full,
+.modal-header [class*="text-[9px]"],
+.modal-header [class*="text-[10px]"],
+.modal-header .badge,
+.modal-footer [class*="text-[9px]"],
+.modal-footer [class*="text-[10px]"],
+.modal-footer .badge {
+  white-space: normal;
 }
 
 /* App chrome: header & sidebar are clearly separated from the content area */
