@@ -1967,6 +1967,7 @@ span.dash-news-body { display: block; }
      トグルの位置が動かず、パネル内のカテゴリチップも「全選択に戻す」の表示/非表示で動かない。 */
 #view-schedule #sched-cat-toggle,
 #view-schedule #sched-add-btn,
+#view-schedule #sched-csv-import-btn,
 #view-schedule #sched-cat-admin-btn {
   min-height: 2.4rem;
   padding: 0.5rem 0.875rem;

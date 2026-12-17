@@ -598,6 +598,15 @@ record('.env テンプレ両方に TRUST_PROXY_HOPS の記載＋test/trust-proxy
   read('.env.advanced.example').includes('TRUST_PROXY_HOPS') &&
   trustItDefs === 25);
 
+// --- CAようこそページはアプリのデザイントークンに揃える（2026-12-17） ---
+const caServiceSrc = read('src/services/ca.service.js');
+record('ca.service.js の buildCaPage がアプリのデザイントークン（#4f46e5/#f4f6fa/#1e293b/#16a34a/#e11d48・system-ui スタック・3pxリング・旧ティール #037A71 撤去）',
+  caServiceSrc.includes('--brand:#4f46e5') && caServiceSrc.includes('--bg:#f4f6fa') && caServiceSrc.includes('--text:#1e293b') &&
+  caServiceSrc.includes('--success:#16a34a') && caServiceSrc.includes('--danger:#e11d48') &&
+  caServiceSrc.includes('system-ui,-apple-system,BlinkMacSystemFont') &&
+  caServiceSrc.includes('outline:3px solid var(--brand)') && !caServiceSrc.includes('#037A71'),
+  { teal: caServiceSrc.includes('#037A71') });
+
 // --- 表示 ---
 console.log('=== ドキュメント検証レポート ===');
 for (const r of results) {

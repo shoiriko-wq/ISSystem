@@ -144,34 +144,37 @@ export function buildCaPage(ctx) {
 <meta name="referrer" content="strict-origin-when-cross-origin" />
 <title>ISSystem ｜ はじめに（証明書の設定）</title>
 <style>
-  :root { --bg:#F7FAFC; --card:#FFFFFF; --text:#0F172A; --muted:#64748B; --brand:#037A71; --ring:#CBD5E1; }
+  :root { --bg:#f4f6fa; --card:#ffffff; --text:#1e293b; --muted:color-mix(in srgb, var(--text) 52%, var(--card)); --brand:#4f46e5; --brand-hover:color-mix(in srgb, var(--brand) 78%, var(--text)); --ring:#cbd5e1; --success:#16a34a; --danger:#e11d48; }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic",system-ui,sans-serif; padding:2rem 1rem; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans JP",sans-serif; padding:2rem 1rem; }
   .wrap { max-width:52rem; margin:0 auto; }
   header { border-bottom:2px solid var(--brand); padding-bottom:.75rem; margin-bottom:1.25rem; }
   .brand { font-size:1.25rem; font-weight:700; color:var(--brand); }
   .sub { font-size:.875rem; color:var(--muted); margin-top:.25rem; }
   .alert { border-radius:.75rem; padding:1rem 1.125rem; font-size:.9375rem; line-height:1.7; }
-  .alert.warn { border:1px solid #FECACA; background:#FEF2F2; color:#7F1D1D; }
-  .alert.ok { border:1px solid #A7F3D0; background:#ECFDF5; color:#065F46; }
+  .alert.warn { border:1px solid color-mix(in srgb, var(--danger) 30%, var(--card)); background:color-mix(in srgb, var(--danger) 8%, var(--card)); color:color-mix(in srgb, var(--danger) 70%, var(--text)); }
+  .alert.ok { border:1px solid color-mix(in srgb, var(--success) 30%, var(--card)); background:color-mix(in srgb, var(--success) 8%, var(--card)); color:color-mix(in srgb, var(--success) 70%, var(--text)); }
   .card { background:var(--card); border:1px solid var(--ring); border-radius:.75rem; padding:1.25rem; margin-top:1rem; }
   h2 { font-size:1rem; margin:0 0 .75rem; }
   h3 { font-size:.9375rem; margin:1rem 0 .5rem; color:var(--text); }
   p, li { font-size:.9375rem; line-height:1.75; margin:.25rem 0; }
   ol { margin:.25rem 0 .75rem; padding-left:1.5rem; }
-  code { background:#EEF2F7; border-radius:.25rem; padding:.1rem .35rem; font-size:.875rem; word-break:break-all; }
+  code { background:color-mix(in srgb, var(--bg) 92%, var(--text)); border-radius:.25rem; padding:.1rem .35rem; font-size:.875rem; word-break:break-all; }
   .actions { display:flex; flex-wrap:wrap; gap:.75rem; margin-top:.75rem; }
   .btn { display:inline-block; background:var(--brand); color:#fff; text-decoration:none; border-radius:.5rem; padding:.875rem 1.5rem; font-size:.9375rem; font-weight:600; }
-  .btn.secondary { background:#334155; }
-  .btn.disabled { background:#94A3B8; color:#F1F5F9; }
-  .fp { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.8125rem; background:#EEF2F7; border:1px solid var(--ring); border-radius:.5rem; padding:.75rem; letter-spacing:.05em; word-break:break-all; margin-top:.5rem; }
+  .btn:hover { background:var(--brand-hover); }
+  .btn:focus-visible { outline:3px solid var(--brand); outline-offset:2px; }
+  .btn.secondary { background:var(--text); }
+  .btn.secondary:hover { background:color-mix(in srgb, var(--text) 85%, var(--card)); }
+  .btn.disabled { background:color-mix(in srgb, var(--text) 40%, var(--card)); color:var(--card); }
+  .fp { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.8125rem; background:color-mix(in srgb, var(--bg) 92%, var(--text)); border:1px solid var(--ring); border-radius:.5rem; padding:.75rem; letter-spacing:.05em; word-break:break-all; margin-top:.5rem; }
   .note { border-radius:.75rem; padding:1rem 1.125rem; font-size:.9375rem; line-height:1.7; border:1px solid var(--ring); background:var(--card); }
-  .note.ok { border:1px solid #A7F3D0; background:#ECFDF5; color:#065F46; }
+  .note.ok { border:1px solid color-mix(in srgb, var(--success) 30%, var(--card)); background:color-mix(in srgb, var(--success) 8%, var(--card)); color:color-mix(in srgb, var(--success) 70%, var(--text)); }
   .muted { color:var(--muted); font-size:.875rem; }
   .tabs { margin-top:1rem; }
   .tabs input[type=radio] { position:absolute; width:1px; height:1px; opacity:0; }
   .tablist { display:flex; flex-wrap:wrap; gap:.35rem; }
-  .tablist label { cursor:pointer; font-size:.875rem; padding:.5rem .8rem; border:1px solid var(--ring); border-bottom:none; border-radius:.5rem .5rem 0 0; background:#EEF2F7; color:var(--muted); }
+  .tablist label { cursor:pointer; font-size:.875rem; padding:.5rem .8rem; border:1px solid var(--ring); border-bottom:none; border-radius:.5rem .5rem 0 0; background:color-mix(in srgb, var(--bg) 92%, var(--text)); color:var(--muted); }
   .panels { border-top:2px solid var(--brand); }
   .panel { display:none; padding-top:.9rem; }
   #dev-win:checked ~ .tablist label[for=dev-win],

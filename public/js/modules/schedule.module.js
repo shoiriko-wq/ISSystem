@@ -4,7 +4,7 @@
  * ※ カテゴリの追加・削除はシステム管理者 (ADMIN) のみ
  */
 
-import { apiGet, apiPost, apiPut, apiDelete } from '../api.js';
+import { apiGet, apiPost, apiPut, apiDelete, saveBlobAsFile } from '../api.js';
 import { escapeHTML, refreshLucideIcons, setupFolderTabScroll, openModal, closeModal, showToast, formatDate, userAvatarHtml } from '../ui-helpers.js';
 import { state } from '../state.js';
 
@@ -271,6 +271,9 @@ function renderScheduleView() {
         </button>
         <button type="button" id="sched-add-btn" class="btn-primary font-bold flex items-center gap-1.5 shrink-0">
           <i data-lucide="plus" class="w-4 h-4"></i> 行事を追加
+        </button>
+        <button type="button" id="sched-csv-import-btn" class="btn-secondary shrink-0 flex items-center gap-1.5" title="CSV で行事を一括登録 (プレビュー→確定)">
+          <i data-lucide="upload" class="w-4 h-4"></i> CSV一括登録
         </button>
         ${kyomuBtn}
       </div>
@@ -708,6 +711,7 @@ function bindHeaderEvents() {
   const calBtn = document.getElementById('sched-mode-calendar');
   const listBtn = document.getElementById('sched-mode-list');
   const addBtn = document.getElementById('sched-add-btn');
+  const csvImportBtn = document.getElementById('sched-csv-import-btn');
   const adminBtn = document.getElementById('sched-cat-admin-btn');
   const toggle = document.getElementById('sched-cat-toggle');
 
@@ -716,6 +720,7 @@ function bindHeaderEvents() {
   if (calBtn) calBtn.addEventListener('click', () => setMode('calendar'));
   if (listBtn) listBtn.addEventListener('click', () => setMode('list'));
   if (addBtn) addBtn.addEventListener('click', () => openScheduleForm(null));
+  if (csvImportBtn) csvImportBtn.addEventListener('click', openScheduleImport);
   if (adminBtn) adminBtn.addEventListener('click', () => openCategoryAdmin());
   if (toggle) toggle.addEventListener('click', () => toggleCatPanel());
 
@@ -846,6 +851,229 @@ function ensureScheduleDom() {
       </div>
     </div>
   `);
+}
+
+/** CSV 一括登録モーダルDOM (プレビュー→確定・user-import と同じ流れ) */
+function ensureScheduleImportDom() {
+  if (document.getElementById('schedule-import-modal')) return;
+  const container = document.getElementById('modal-container') || document.body;
+
+  container.insertAdjacentHTML('beforeend', `
+    <div id="schedule-import-modal" class="modal-overlay hidden">
+      <div class="modal-card modal-card--wide">
+        <div class="modal-header">
+          <h3 class="modal-title"><i data-lucide="upload" class="w-5 h-5 text-accent"></i> 行事 CSV 一括登録</h3>
+          <button type="button" class="modal-close modal-close-x" aria-label="閉じる" title="閉じる"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <div class="modal-body space-y-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="sched-import-template-btn" class="btn-secondary px-3 py-1.5 text-xs rounded flex items-center gap-1">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i> テンプレート取得
+            </button>
+            <label class="btn-primary px-3 py-1.5 text-xs rounded flex items-center gap-1 cursor-pointer">
+              <i data-lucide="file-up" class="w-3.5 h-3.5"></i> CSV を選択
+              <input type="file" id="sched-import-file" accept=".csv,text/csv" class="hidden">
+            </label>
+            <span id="sched-import-filename" class="text-[11px] text-muted font-mono">未選択</span>
+          </div>
+          <p class="text-[10px] text-muted">列: title (必須・30字以内) / event_date (必須・YYYY-MM-DD) / start_time / end_time (HH:MM) / category (カテゴリ名・なしでも可) / target_grade (1〜6・なしで全学年) / description。最大100行・プレビュー有効期限15分。</p>
+          <div id="sched-import-preview" class="hidden border border-divider rounded-lg overflow-auto max-h-64">
+            <table class="w-full text-xs">
+              <thead class="bg-surface-strong text-soft">
+                <tr>
+                  <th class="p-2 w-10">選択</th>
+                  <th class="p-2 w-10">行</th>
+                  <th class="p-2 text-left">行事名</th>
+                  <th class="p-2 text-left">日付</th>
+                  <th class="p-2 text-left">時刻</th>
+                  <th class="p-2 text-left">カテゴリ</th>
+                  <th class="p-2 text-left">学年</th>
+                  <th class="p-2 text-left">結果</th>
+                </tr>
+              </thead>
+              <tbody id="sched-import-tbody"></tbody>
+            </table>
+          </div>
+          <div id="sched-import-summary" class="text-[11px] text-soft"></div>
+          <div id="sched-import-result" class="hidden text-xs"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="sched-import-cancel-btn" class="btn-secondary px-4 py-2 text-xs rounded">取り消す</button>
+          <button type="button" id="sched-import-commit-btn" class="btn-primary px-4 py-2 text-xs rounded flex items-center gap-1">
+            <i data-lucide="check" class="w-3.5 h-3.5"></i> 選択行を確定
+          </button>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+/* ================= CSV 一括登録 (行事) ================= */
+
+let schedImportPreview = null;
+
+/** テンプレート CSV (UTF-8 BOM 付き) をこの端末へ保存する */
+async function downloadScheduleTemplate() {
+  try {
+    const res = await apiGet('/schedules/import/template');
+    const blob = new Blob([res.csvText || ''], { type: 'text/csv;charset=utf-8' });
+    saveBlobAsFile(blob, res.fileName || 'schedules-import-template.csv');
+    showToast('テンプレートをダウンロードしました (UTF-8 BOM 付き・全7列)。', 'info');
+  } catch (e) {
+    showToast(`テンプレートの取得に失敗しました: ${e.message}`, 'error');
+  }
+}
+
+/** 選択された CSV ファイルを base64 へ変換 (preview API は csvBase64 を受け取る) */
+function readSchedFileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      resolve(result.split(',')[1] || '');
+    };
+    reader.onerror = () => reject(new Error('CSV ファイルを読み込めませんでした。'));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** プレビュー表示を空へ戻す (取り消し・確定後) */
+function clearSchedPreview() {
+  schedImportPreview = null;
+  document.getElementById('sched-import-preview')?.classList.add('hidden');
+  const tbody = document.getElementById('sched-import-tbody');
+  if (tbody) tbody.innerHTML = '';
+  const summary = document.getElementById('sched-import-summary');
+  if (summary) summary.textContent = '';
+}
+
+/** プレビュー結果を表へ描画する。登録可の行はチェック済み、エラー行はチェック不可＋赤で表示 */
+function renderSchedImportPreview(res) {
+  const box = document.getElementById('sched-import-preview');
+  const tbody = document.getElementById('sched-import-tbody');
+  const summary = document.getElementById('sched-import-summary');
+  if (!box || !tbody) return;
+
+  const valid = res.valid_rows ?? 0;
+  const invalid = res.invalid_rows ?? 0;
+  if (summary) {
+    summary.innerHTML =
+      `全 ${res.total_rows}行 / <span class="text-success-strong font-bold">登録可 ${valid}行</span> / ` +
+      `<span class="text-danger font-bold">登録不可 ${invalid}行</span>`;
+  }
+
+  tbody.innerHTML = (res.rows || []).map((r) => {
+    const errs = (r.errors || []).map((e) => `<div class="text-danger">${escapeHTML(e)}</div>`).join('');
+    const cls = r.valid ? 'text-main' : 'text-danger bg-danger-soft';
+    const time = [r.start_time, r.end_time].filter(Boolean).join('〜') || '-';
+    const cb = r.valid
+      ? `<input type="checkbox" data-row="${r.row_no}" class="sched-import-row-check rounded border-main accent-accent" checked>`
+      : `<input type="checkbox" data-row="${r.row_no}" disabled title="登録できません">`;
+    return `<tr class="${cls} border-t border-divider">
+      <td class="p-2 text-center">${cb}</td>
+      <td class="p-2 font-mono">${r.row_no}</td>
+      <td class="p-2">${escapeHTML(r.title || '')}</td>
+      <td class="p-2 font-mono">${escapeHTML(r.event_date || '')}</td>
+      <td class="p-2 font-mono">${escapeHTML(time)}</td>
+      <td class="p-2">${escapeHTML(r.category || '-')}</td>
+      <td class="p-2 font-mono">${r.target_grade ? `${r.target_grade}年` : '全学年'}</td>
+      <td class="p-2">${r.valid ? '<span class="text-success-strong">OK</span>' : errs}</td>
+    </tr>`;
+  }).join('');
+
+  box.classList.remove('hidden');
+  refreshLucideIcons();
+}
+
+/** CSV を preview API へ送る (utf8→base64) */
+async function runSchedImportPreview(file) {
+  const resultEl = document.getElementById('sched-import-result');
+  try {
+    const csvBase64 = await readSchedFileAsBase64(file);
+    const res = await apiPost('/schedules/import/preview', { csvBase64, fileName: file.name });
+    schedImportPreview = res;
+    renderSchedImportPreview(res);
+    if (resultEl) resultEl.classList.add('hidden');
+  } catch (err) {
+    clearSchedPreview();
+    if (resultEl) {
+      resultEl.classList.remove('hidden');
+      resultEl.classList.add('text-danger', 'font-semibold');
+      resultEl.textContent = err.message;
+    }
+    showToast(err.message, 'error');
+  }
+}
+
+/** 選択行を commit API へ送る。成功で loadSchedules() によりカレンダーへ反映 */
+async function commitSchedImport() {
+  if (!schedImportPreview) {
+    showToast('CSV をアップロードしてください。', 'warning');
+    return;
+  }
+  const boxes = Array.from(document.querySelectorAll('#sched-import-tbody input[data-row]'));
+  const rowNos = boxes.filter((b) => b.checked && !b.disabled).map((b) => Number(b.dataset.row));
+  if (rowNos.length === 0) {
+    showToast('確定する行を選択してください。', 'warning');
+    return;
+  }
+  if (!window.confirm(`${rowNos.length}件の行事を登録します。よろしいですか？`)) return;
+
+  const resultEl = document.getElementById('sched-import-result');
+  try {
+    const res = await apiPost('/schedules/import/commit', { preview_id: schedImportPreview.preview_id, rows: rowNos });
+    showToast(`${res.created_count}件の行事を登録しました。`, 'success');
+    clearSchedPreview();
+    closeModal('schedule-import-modal');
+    await loadSchedules();
+  } catch (err) {
+    if (resultEl) {
+      resultEl.classList.remove('hidden');
+      resultEl.classList.add('text-danger', 'font-semibold');
+      resultEl.textContent = err.message;
+    }
+    showToast(err.message, 'error');
+    clearSchedPreview();
+  }
+}
+
+/** 取り消し (実データ不変・プレビューのみ破棄) */
+async function cancelSchedImport() {
+  clearSchedPreview();
+  const resultEl = document.getElementById('sched-import-result');
+  if (resultEl) {
+    resultEl.classList.remove('hidden');
+    resultEl.classList.add('text-soft');
+    resultEl.textContent = 'プレビューを取り消しました。';
+  }
+}
+
+/** CSV 一括登録モーダルを開く */
+function openScheduleImport() {
+  ensureScheduleImportDom();
+  clearSchedPreview();
+  const resultEl = document.getElementById('sched-import-result');
+  if (resultEl) resultEl.classList.add('hidden');
+  const nameEl = document.getElementById('sched-import-filename');
+  if (nameEl) nameEl.textContent = '未選択';
+  openModal('schedule-import-modal');
+  refreshLucideIcons();
+}
+
+/** CSV 一括登録のイベント配線 (initScheduleModule から1回呼ぶ) */
+function wireScheduleImportEvents() {
+  document.getElementById('sched-import-template-btn')?.addEventListener('click', downloadScheduleTemplate);
+
+  document.getElementById('sched-import-file')?.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    const nameEl = document.getElementById('sched-import-filename');
+    if (nameEl) nameEl.textContent = file ? file.name : '未選択';
+    if (file) runSchedImportPreview(file);
+    e.target.value = ''; // 同一ファイルを再選択できる
+  });
+
+  document.getElementById('sched-import-commit-btn')?.addEventListener('click', commitSchedImport);
+  document.getElementById('sched-import-cancel-btn')?.addEventListener('click', cancelSchedImport);
 }
 
 /** カテゴリ管理モーダルDOM（システム管理者のみ利用） */
@@ -1181,6 +1409,8 @@ export async function initScheduleModule() {
 
   const catAddForm = document.getElementById('sched-cat-add-form');
   if (catAddForm) catAddForm.addEventListener('submit', submitCategoryAddForm);
+
+  wireScheduleImportEvents();
 
   // カテゴリ・行事の取得は行わない (未ログイン時に認証必須APIを叩かない)。
   // switchTab → loadSchedules が loadCategories(true) を内包して取得する。

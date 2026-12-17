@@ -939,6 +939,10 @@ video {
   max-height: 12rem;
 }
 
+.max-h-64 {
+  max-height: 16rem;
+}
+
 .max-h-72 {
   max-height: 18rem;
 }
@@ -1431,6 +1435,10 @@ video {
 
 .self-center {
   align-self: center;
+}
+
+.overflow-auto {
+  overflow: auto;
 }
 
 .overflow-hidden {

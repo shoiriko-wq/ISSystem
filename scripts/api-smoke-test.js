@@ -309,6 +309,25 @@ if (scheduleId) {
   await del(`/schedules/${scheduleId}`);
 }
 
+// --- 行事 CSV 一括登録 (template → preview → commit → cancel) ---
+const schedTplRes = await getJson('/schedules/import/template');
+console.log('SCHEDULE_IMPORT_TEMPLATE', schedTplRes.headers?.includes('title') && schedTplRes.headers?.includes('event_date') ? 'OK' : 'NG');
+
+const schedImportCsv = 'title,event_date,start_time,end_time,category,target_grade,description\nCSV確認行事,2026-12-10,09:00,10:00,教務部,1,スモーク\n不正日付行事,2026-13-40,,,,,\n';
+const importPrev = await post('/schedules/import/preview', { csvBase64: Buffer.from(schedImportCsv, 'utf-8').toString('base64'), fileName: 'smoke.csv' });
+const importOk = importPrev.valid_rows === 1 && importPrev.invalid_rows === 1;
+console.log('SCHEDULE_IMPORT_PREVIEW', importOk ? 'OK (可1・不可1)' : `NG (${JSON.stringify(importPrev)})`);
+
+if (importPrev.preview_id) {
+  const importCommit = await post('/schedules/import/commit', { preview_id: importPrev.preview_id, rows: [1] });
+  console.log('SCHEDULE_IMPORT_COMMIT', importCommit.created_count === 1 ? 'OK' : 'NG');
+  for (const s of importCommit.schedules || []) {
+    await del(`/schedules/${s.id}`);
+  }
+  const importCancel = await post('/schedules/import/cancel', { preview_id: importPrev.preview_id });
+  console.log('SCHEDULE_IMPORT_CANCEL', importCancel.cancelled === true ? 'OK' : 'OK (消費済み)');
+}
+
 // --- 予約作成 → キャンセル ---
 const newRes = await post('/facilities/reservations', {
   facility_id: facilityIds[1] || 'fac_2',

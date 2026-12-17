@@ -223,6 +223,122 @@ describe('Schedule categories (/api/schedules/categories)', () => {
 });
 
 
+describe('Schedule CSV bulk import (/api/schedules/import)', () => {
+  let token;
+  const createdIds = [];
+
+  const csv = [
+    'title,event_date,start_time,end_time,category,target_grade,description',
+    'Jest一括行事A,2027-04-10,09:00,10:00,教務部,1,一括登録検証',
+    'Jest一括行事B,2027-02-30,,,,,',
+  ].join('\n');
+  const csvBase64 = Buffer.from(csv, 'utf-8').toString('base64');
+
+  beforeAll(async () => {
+    token = await loginToken(app);
+  });
+
+  afterAll(async () => {
+    for (const id of createdIds) {
+      await request(app).delete(`/api/schedules/${id}`).set('Authorization', bearer(token));
+    }
+  });
+
+  it('GET /api/schedules/import/template - 必須列とサンプル行・BOM付きCSVを含むこと', async () => {
+    const res = await request(app).get('/api/schedules/import/template').set('Authorization', bearer(token));
+    expect(res.statusCode).toBe(200);
+    expect(res.body.headers).toContain('title');
+    expect(res.body.headers).toContain('event_date');
+    expect(res.body.required_columns).toEqual(['title', 'event_date']);
+    expect(res.body.csvText.startsWith('\uFEFF')).toBe(true);
+    expect(res.body.sample.length).toBe(res.body.headers.length);
+  });
+
+  it('POST /api/schedules/import/preview - 可否を行単位で判定しDB書き込みしないこと', async () => {
+    const res = await request(app)
+      .post('/api/schedules/import/preview')
+      .set('Authorization', bearer(token))
+      .send({ csvBase64, fileName: 'jest.csv' });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.total_rows).toBe(2);
+    expect(res.body.valid_rows).toBe(1);
+    expect(res.body.invalid_rows).toBe(1);
+    expect(res.body.rows[0].valid).toBe(true);
+    expect(res.body.rows[0].category).toBe('教務部');
+    expect(res.body.rows[1].valid).toBe(false);
+    expect(res.body.rows[1].errors.length).toBeGreaterThan(0);
+    expect(res.body.preview_id).toBeTruthy();
+  });
+
+  it('POST /api/schedules/import/commit - 登録不可行は 400 で拒否されること', async () => {
+    const prev = await request(app)
+      .post('/api/schedules/import/preview')
+      .set('Authorization', bearer(token))
+      .send({ csvBase64 });
+    const res = await request(app)
+      .post('/api/schedules/import/commit')
+      .set('Authorization', bearer(token))
+      .send({ preview_id: prev.body.preview_id, rows: [2] });
+    expect(res.statusCode).toBe(400);
+    // 取り消して staging を空ける
+    await request(app).post('/api/schedules/import/cancel').set('Authorization', bearer(token)).send({ preview_id: prev.body.preview_id });
+  });
+
+  it('POST /api/schedules/import/commit - 承認行を createSchedule 経由で登録し消費後は再利用不可', async () => {
+    const prev = await request(app)
+      .post('/api/schedules/import/preview')
+      .set('Authorization', bearer(token))
+      .send({ csvBase64 });
+    const res = await request(app)
+      .post('/api/schedules/import/commit')
+      .set('Authorization', bearer(token))
+      .send({ preview_id: prev.body.preview_id, rows: [1] });
+    expect(res.statusCode).toBe(201);
+    expect(res.body.created_count).toBe(1);
+    const created = res.body.schedules[0];
+    createdIds.push(created.id);
+    expect(created.title).toBe('Jest一括行事A');
+    expect(created.categoryIds.map(Number)).toEqual([1]); // 教務部
+
+    const re = await request(app)
+      .post('/api/schedules/import/commit')
+      .set('Authorization', bearer(token))
+      .send({ preview_id: prev.body.preview_id, rows: [1] });
+    expect(re.statusCode).toBe(400);
+  });
+
+  it('POST /api/schedules/import/cancel - 取り消後は確定できず実データは不変', async () => {
+    const prev = await request(app)
+      .post('/api/schedules/import/preview')
+      .set('Authorization', bearer(token))
+      .send({ csvBase64 });
+    const cancel = await request(app)
+      .post('/api/schedules/import/cancel')
+      .set('Authorization', bearer(token))
+      .send({ preview_id: prev.body.preview_id });
+    expect(cancel.statusCode).toBe(200);
+    expect(cancel.body.cancelled).toBe(true);
+
+    const commit = await request(app)
+      .post('/api/schedules/import/commit')
+      .set('Authorization', bearer(token))
+      .send({ preview_id: prev.body.preview_id, rows: [1] });
+    expect(commit.statusCode).toBe(400);
+  });
+
+  it('POST /api/schedules/import/preview - 未ログインは 401・必須列不足は 400', async () => {
+    const anon = await request(app).post('/api/schedules/import/preview').send({ csvBase64 });
+    expect(anon.statusCode).toBe(401);
+
+    const badCols = await request(app)
+      .post('/api/schedules/import/preview')
+      .set('Authorization', bearer(token))
+      .send({ csvBase64: Buffer.from('name,date\na,b\n', 'utf-8').toString('base64') });
+    expect(badCols.statusCode).toBe(400);
+  });
+});
+
+
 // プールはファイル最後で一度だけ閉じる (複数 describe で共有)
 afterAll(async () => {
   await closePool();

@@ -5,7 +5,7 @@
  *  1. プライベートCA・サーバー証明書が存在し openssl verify が OK（CAは SAN 付き）
  *  2. TLS ハンドシェイクが CA のみで信頼される (authorized, issuer, SAN)
  *  3. HTTPS のアプリ・API・ログインが CA トラストのみで機能する
- *  4. 非HTTPアクセスには CAダウンロードページが表示される (指紋・HTTPS案内)
+ *  4. 非HTTPアクセスには CAダウンロードページが表示される (指紋・HTTPS案内・アプリのデザイントークン一致)
  *  5. 非HTTPの API は 426 Upgrade Required で拒否、アプリ画面は CAページに置換
  *  6. CA証明書を HTTP でダウンロードできる (attachment・PEM・指紋一致)
  *  7. HTTPS でも /ca ページが利用できる
@@ -220,6 +220,15 @@ check('CAページにルートCA指紋が表示される', rootPage.text.include
 check(`CAページに https://${INSECURE_HOST}:${SECURE_PORT}/ 案内がある`, rootPage.text.includes(`https://${INSECURE_HOST}:${SECURE_PORT}/`));
 check('CAページにスクリプトがない (script-src none)', !/<script/i.test(rootPage.text));
 check('CAページにインストール手順がある', rootPage.text.includes('信頼されたルート証明機関') && rootPage.text.includes('NODE_EXTRA_CA_CERTS'));
+// --- 4b. CAようこそページはアプリのデザイントークンに揃える（2026-12-17・統一感と安心感） ---
+check('CAページのトークンがアプリと一致（accent #4f46e5・bg #f4f6fa・text #1e293b・success/danger・旧ティール #037A71 撤去）',
+  rootPage.text.includes('--brand:#4f46e5') && rootPage.text.includes('--bg:#f4f6fa') && rootPage.text.includes('--text:#1e293b') &&
+  rootPage.text.includes('--success:#16a34a') && rootPage.text.includes('--danger:#e11d48') && !rootPage.text.includes('#037A71'),
+  { brand: rootPage.text.includes('#4f46e5'), teal: rootPage.text.includes('#037A71') });
+check('CAページのフォントはアプリと同じスタック（system-ui 先頭・base.css と同一）',
+  rootPage.text.includes('system-ui,-apple-system,BlinkMacSystemFont'));
+check('CAページのボタンに3pxフォーカスリングがある（UI十条5・ring-width 3px）',
+  rootPage.text.includes('outline:3px solid var(--brand)') && rootPage.text.includes('outline-offset:2px'));
 
 const apiInsecure = await getRaw(`${INSECURE}/api/bulletins`);
 check(
@@ -265,6 +274,18 @@ page.on('pageerror', (e) => pageErrors.push(e.message));
 await page.goto(`${SECURE}/`, { waitUntil: 'networkidle2' });
 const content = await page.content();
 check('HTTPSでアプリ画面 (index.html) が表示される', content.includes('職員室内リアルタイム情報共有システム'), { url: page.url() });
+
+// --- 8b. CAページのデザイントークン実測（computed style・アプリのトークンと一致） ---
+await page.goto(INSECURE, { waitUntil: 'domcontentloaded' });
+const caStyle = await page.evaluate(() => {
+  const body = getComputedStyle(document.body);
+  const btn = document.querySelector('.btn');
+  return { bg: body.backgroundColor, font: body.fontFamily, btn: btn ? getComputedStyle(btn).backgroundColor : '' };
+});
+check('CAページはアプリのデザイントークンで描画される（背景 rgb(244,246,250)・ボタン rgb(79,70,229)）',
+  caStyle.bg === 'rgb(244, 246, 250)' && caStyle.btn === 'rgb(79, 70, 229)', caStyle);
+check('CAページのフォント実測が system-ui スタックで始まる', caStyle.font.startsWith('system-ui'), { font: caStyle.font.slice(0, 60) });
+await page.goto(`${SECURE}/`, { waitUntil: 'networkidle2' });
 
 await page.evaluate(() => localStorage.clear());
 await page.reload({ waitUntil: 'networkidle2' });

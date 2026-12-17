@@ -42,6 +42,7 @@ import subjectController from '../controllers/subject.controller.js';
 import basicinfoController from '../controllers/basicinfo.controller.js';
 import userImportController from '../controllers/user-import.controller.js';
 import examImportController from '../controllers/exam-import.controller.js';
+import scheduleImportController from '../controllers/schedule-import.controller.js';
 import auditService from '../services/audit.service.js';
 import simpleCardController from '../controllers/simplecard.controller.js';
 
@@ -253,6 +254,12 @@ router.get('/schedules/today', authenticateToken, safe(getTodayTimeline));
 router.post('/schedules', authenticateToken, safe(createSchedule));
 router.put('/schedules/:id', authenticateToken, safe(updateSchedule));
 router.delete('/schedules/:id', authenticateToken, safe(deleteSchedule));
+
+// 行事 CSV 一括登録 (全ログインユーザー): preview=検証のみ・commit=createSchedule 経由で確定・cancel=破棄
+router.post('/schedules/import/preview', authenticateToken, safe(scheduleImportController?.preview));
+router.post('/schedules/import/commit', authenticateToken, safe(scheduleImportController?.commit));
+router.post('/schedules/import/cancel', authenticateToken, safe(scheduleImportController?.cancel));
+router.get('/schedules/import/template', authenticateToken, safe(scheduleImportController?.getTemplate));
 
 // ==========================================
 // 5b. 職員室向け簡易承認カード API (/api/approvals/cards)
